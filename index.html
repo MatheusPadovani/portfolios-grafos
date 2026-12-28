@@ -1,0 +1,1450 @@
+<!DOCTYPE html>
+<html lang="pt-BR" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Explorador de Carteiras — Dissertação FT/UNICAMP (Redes Financeiras)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js" defer></script>
+  <script src="data/manifest.js"></script>
+  <script src="data/networks.js"></script>
+</head>
+<body data-mode="single">
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-mark">RF</div>
+        <div>
+          <h1>Explorador de Carteiras &amp; Atribuição por Ação</h1>
+          <p id="header-subtitle">Carregando dados do mercado...</p>
+        </div>
+      </div>
+      <div class="topbar-controls">
+        <a class="btn-paper" href="https://repositorio.unicamp.br/acervo/detalhe/1518208" target="_blank" rel="noopener noreferrer" title="Abrir dissertação completa no Repositório da UNICAMP">
+          📄 Dissertação (UNICAMP) ↗
+        </a>
+        <label class="control-inline" for="market-select">
+          <span>Mercado</span>
+          <select id="market-select"></select>
+        </label>
+        <button id="theme-toggle" class="btn-icon" title="Alternar tema claro/escuro" aria-label="Alternar tema">
+          <span id="theme-icon">☾</span>
+        </button>
+      </div>
+    </div>
+    <nav class="tabs" role="tablist">
+      <button class="tab-btn tab-single active" data-tab="overview" role="tab">Ranking &amp; Visão Geral</button>
+      <button class="tab-btn tab-single" data-tab="portfolio" role="tab">Explorador de Carteira</button>
+      <button class="tab-btn tab-single" data-tab="stock" role="tab">Explorador de Ação</button>
+      <button class="tab-btn tab-single" data-tab="compare" role="tab">Comparador</button>
+      <button class="tab-btn tab-single" data-tab="robustness" role="tab">Robustez &amp; Testes</button>
+      <button class="tab-btn tab-single" data-tab="stats" role="tab">Estatística &amp; Significância</button>
+      <button class="tab-btn tab-multi" data-tab="mm-ranking" role="tab">Intermercado &amp; Rankings</button>
+      <button class="tab-btn tab-multi" data-tab="mm-factors" role="tab">Análise Fatorial (Dissertação)</button>
+      <button class="tab-btn tab-multi" data-tab="mm-stats" role="tab">Estatística &amp; Robustez (3 Mercados)</button>
+      <button class="tab-btn" data-tab="research" role="tab">Sobre a Pesquisa &amp; Conceitos</button>
+    </nav>
+  </header>
+
+  <main class="container">
+    <div id="loading-banner" class="loading-banner">Carregando pacote de dados do mercado...</div>
+
+    <details class="card model-guide" open>
+      <summary>Guia rápido dos modelos &amp; nomenclatura da dissertação (MSE/SEM, MSA/SAM, Estático, MEAN e LAST)</summary>
+      <div class="model-guide-grid">
+        <div class="model-guide-item">
+          <strong>SEM ↔ MSE (Matriz Supra-Evolutiva)</strong>
+          <span><em>“O Generalista Robusto”</em> — modelo dinâmico <em>com</em> acoplamento temporal causal <code>W</code> (autorregressivo sobre a força de correlação <em>f<sub>a</sub>(t)</em>, reescalado em [−1, 1]). Ancora na camada dominante <code>k*</code> e propaga causalmente pelas camadas seguintes do bloco de 10 janelas.</span>
+        </div>
+        <div class="model-guide-item">
+          <strong>SAM ↔ MSA (Matriz Supra-Adjacente Diagonal)</strong>
+          <span><em>“O Especialista”</em> (contribuição original da dissertação) — modelo dinâmico bloco-diagonal <em>sem</em> acoplamento (<code>W = 0</code>): respeita causalidade com menor complexidade, mantendo apenas o autovetor da camada de maior autovalor dominante <code>k*</code>.</span>
+        </div>
+        <div class="model-guide-item">
+          <strong>Estático ↔ E_AGM / E_GPMF (SMST / SPMFG)</strong>
+          <span>Agrega os 325 pregões do bloco (10 janelas sobrepostas) em uma única matriz de correlação de Pearson e calcula a centralidade estática de autovetor sobre a rede filtrada (AGM/MST ou GPMF/PMFG).</span>
+        </div>
+        <div class="model-guide-item highlight-mean">
+          <strong>MEAN — Média das Camadas <em>(extensão pós-defesa)</em></strong>
+          <span>Baseline temporal que normaliza o autovetor de <em>cada uma das 10 janelas</em> do bloco e tira a <strong>média aritmética simples</strong> (peso 1/10 para cada), sem acoplamento <code>W</code>. Mede se o <code>SEM (MSE)</code> supera uma média uniforme das janelas.</span>
+        </div>
+        <div class="model-guide-item highlight-last">
+          <strong>LAST — Última Janela <em>(extensão pós-defesa)</em></strong>
+          <span>Baseline míope que usa <strong>apenas a última janela</strong> (últimos 100 pregões), ignorando as 9 janelas anteriores do bloco. Serve como referência de curto prazo para verificar se olhar só o presente gera mais ruído/turnover ou melhora a adaptação.</span>
+        </div>
+      </div>
+      <div class="model-guide-foot">
+        <span><strong>Topologias da dissertação:</strong> <code>AGM ↔ MST</code> (Árvore Geradora Mínima, <em>N − 1</em> arestas, sem ciclos) • <code>GPMF ↔ PMFG</code> (Grafo Planar Maximamente Filtrado, <em>3(N − 2)</em> arestas, preserva <em>cliques</em> e agrupamentos locais).</span>
+        <button type="button" class="link-btn" data-jump-tab="research">Explorar metodologia, perguntas de pesquisa e link da dissertação →</button>
+      </div>
+    </details>
+
+    <!-- BARRA COMPARTILHADA DE CONTROLES DO MODO MULTI-MERCADO (ALL) -->
+    <div id="mm-controls" class="card filter-bar mm-controls-bar" style="display:none">
+      <div class="filter-group">
+        <label for="mm-metric">Métrica de Comparação</label>
+        <select id="mm-metric">
+          <option value="sharpe" selected>Sharpe Ratio (padrão da dissertação)</option>
+          <option value="sortino">Sortino Ratio</option>
+          <option value="calmar">Calmar Ratio</option>
+          <option value="ann_ret">Retorno Anualizado (CAGR)</option>
+          <option value="ann_vol">Volatilidade Anualizada (menor = melhor)</option>
+          <option value="max_dd">Max Drawdown (menos negativo = melhor)</option>
+          <option value="cvar_95">CVaR 95% (menos negativo = melhor)</option>
+          <option value="alpha_ann">Alpha Anualizado vs Índice</option>
+          <option value="ir">Information Ratio vs Índice</option>
+          <option value="turnover">Turnover Mensal (menor = melhor)</option>
+        </select>
+      </div>
+      <div class="filter-group">
+        <label for="mm-k">Tamanho (K)</label>
+        <select id="mm-k">
+          <option value="10" selected>10 ações (principal)</option>
+          <option value="5">5 ações</option>
+          <option value="20">20 ações</option>
+          <option value="ALL">Todos (5, 10 e 20)</option>
+        </select>
+      </div>
+      <div class="filter-group">
+        <label for="mm-scope">Escopo de Modelos</label>
+        <select id="mm-scope">
+          <option value="dissertacao" selected>Dissertação (SEM, SAM, Estático • Cent./Perif.)</option>
+          <option value="todos">Expandido (+ MEAN, LAST e Híbridas)</option>
+        </select>
+      </div>
+      <div class="filter-group filter-grow">
+        <label for="mm-search">Buscar estratégia</label>
+        <input id="mm-search" type="search" placeholder="Ex.: SAM_PMFG, Centrais, Hibrida..." />
+      </div>
+      <div class="filter-group" style="min-width:auto">
+        <label>&nbsp;</label>
+        <button type="button" id="btn-reset-mm" class="btn-ghost">Limpar filtros</button>
+      </div>
+    </div>
+
+    <!-- ================================================================== -->
+    <!-- ABA 1: RANKING & VISÃO GERAL                                       -->
+    <!-- ================================================================== -->
+    <section id="tab-overview" class="tab-panel active">
+      <div class="kpi-grid" id="overview-kpis"></div>
+
+      <div id="ov-thesis-note" class="card thesis-callout"></div>
+
+      <div id="tx-bar-ov" class="card tx-bar">
+        <div class="tx-slider-wrap">
+          <label for="tx-bps">Custos de Transação</label>
+          <input id="tx-bps" type="range" min="0" max="50" step="1" value="0" />
+          <span id="tx-bps-badge" class="badge badge-ok">0 bps (Bruto)</span>
+        </div>
+        <div class="tx-presets">
+          <button type="button" class="btn-chip active" data-tx-preset="0">0 bps</button>
+          <button type="button" class="btn-chip" data-tx-preset="10">10 bps</button>
+          <button type="button" class="btn-chip" data-tx-preset="20">20 bps</button>
+          <button type="button" class="btn-chip" data-tx-preset="30">30 bps</button>
+          <button type="button" class="btn-chip" data-tx-preset="50">50 bps</button>
+          <span class="hint">round-trip sobre o turnover de cada rebalanceamento</span>
+        </div>
+      </div>
+
+      <div class="card filter-bar">
+        <div class="filter-group">
+          <label for="ov-topo">Topologia</label>
+          <select id="ov-topo">
+            <option value="ALL">Todas</option>
+            <option value="PMFG">PMFG</option>
+            <option value="MST">MST</option>
+            <option value="-">Benchmark</option>
+          </select>
+        </div>
+        <div class="filter-group">
+          <label for="ov-origem">Modelo</label>
+          <select id="ov-origem">
+            <option value="ALL">Todos</option>
+            <option value="SEM">SEM (MSE)</option>
+            <option value="SAM">SAM (MSA)</option>
+            <option value="Estatico">Estático</option>
+            <option value="MEAN">MEAN (Média Camadas)</option>
+            <option value="LAST">LAST (Última Janela)</option>
+            <option value="Benchmark">Benchmark</option>
+          </select>
+        </div>
+        <div class="filter-group">
+          <label for="ov-tipo">Tipo</label>
+          <select id="ov-tipo">
+            <option value="ALL">Todos</option>
+            <option value="Perifericas">Periféricas</option>
+            <option value="Centrais">Centrais</option>
+            <option value="Hibrida">Híbrida</option>
+            <option value="Benchmark">Benchmark</option>
+          </select>
+        </div>
+        <div class="filter-group">
+          <label for="ov-k">Tamanho (K)</label>
+          <select id="ov-k">
+            <option value="ALL">Todos</option>
+            <option value="5">5 ações</option>
+            <option value="10" selected>10 ações (principal)</option>
+            <option value="20">20 ações</option>
+          </select>
+        </div>
+        <div class="filter-group filter-grow">
+          <label for="ov-search">Buscar carteira</label>
+          <input id="ov-search" type="search" placeholder="Ex.: SEM_PMFG, Perifericas..." />
+        </div>
+        <div class="filter-group" style="min-width:auto">
+          <label>&nbsp;</label>
+          <button type="button" id="btn-reset-ov" class="btn-ghost">Limpar filtros</button>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-head">
+            <h3>Risco × Retorno Anualizado</h3>
+            <span class="hint">Clique em um ponto para abrir a carteira</span>
+          </div>
+          <div id="chart-ov-scatter" class="plot-box"></div>
+        </div>
+        <div class="card">
+          <div class="card-head">
+            <h3>Curvas Acumuladas — Top 5 + Benchmarks</h3>
+            <span class="hint">Escala percentual acumulada</span>
+          </div>
+          <div id="chart-ov-curves" class="plot-box"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h3>Ranking Completo de Carteiras</h3>
+          <div class="head-actions">
+            <span id="ov-table-count" class="badge">0 carteiras</span>
+            <button type="button" id="btn-export-overview" class="btn-ghost">⬇ Exportar CSV</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table" id="table-overview">
+            <thead>
+              <tr>
+                <th data-sort="label">Carteira</th>
+                <th data-sort="topo">Topo</th>
+                <th data-sort="tipo">Tipo</th>
+                <th data-sort="k" class="num">K</th>
+                <th data-sort="sharpe" class="num">Sharpe</th>
+                <th data-sort="sortino" class="num">Sortino</th>
+                <th data-sort="calmar" class="num">Calmar</th>
+                <th data-sort="ann_ret" class="num">CAGR</th>
+                <th data-sort="ann_vol" class="num">Volat.</th>
+                <th data-sort="max_dd" class="num">Max DD</th>
+                <th data-sort="alpha_ann" class="num">Alpha</th>
+                <th data-sort="beta" class="num">Beta</th>
+                <th data-sort="ir" class="num">IR</th>
+                <th data-sort="turnover" class="num">Turnover</th>
+                <th data-sort="win_rate" class="num">Win %</th>
+                <th data-sort="top5_share" class="num">Top-5 Lucro</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================================================================== -->
+    <!-- ABA 2: EXPLORADOR DE CARTEIRA                                      -->
+    <!-- ================================================================== -->
+    <section id="tab-portfolio" class="tab-panel">
+      <div class="card">
+        <div class="filter-bar">
+          <div class="filter-group">
+            <label for="pf-topo">Topologia</label>
+            <select id="pf-topo">
+              <option value="ALL">Todas</option>
+              <option value="PMFG">PMFG</option>
+              <option value="MST">MST</option>
+              <option value="-">Benchmark</option>
+            </select>
+          </div>
+          <div class="filter-group">
+            <label for="pf-origem">Modelo</label>
+            <select id="pf-origem">
+              <option value="ALL">Todos</option>
+              <option value="SEM">SEM (MSE)</option>
+              <option value="SAM">SAM (MSA)</option>
+              <option value="Estatico">Estático</option>
+              <option value="MEAN">MEAN (Média Camadas)</option>
+              <option value="LAST">LAST (Última Janela)</option>
+              <option value="Benchmark">Benchmark</option>
+            </select>
+          </div>
+          <div class="filter-group">
+            <label for="pf-tipo">Tipo</label>
+            <select id="pf-tipo">
+              <option value="ALL">Todos</option>
+              <option value="Perifericas">Periféricas</option>
+              <option value="Centrais">Centrais</option>
+              <option value="Hibrida">Híbrida</option>
+              <option value="Benchmark">Benchmark</option>
+            </select>
+          </div>
+          <div class="filter-group">
+            <label for="pf-k">Tamanho (K)</label>
+            <select id="pf-k">
+              <option value="ALL">Todos</option>
+              <option value="5">5 ações</option>
+              <option value="10" selected>10 ações (principal)</option>
+              <option value="20">20 ações</option>
+            </select>
+          </div>
+          <div class="filter-group filter-grow">
+            <label for="pf-search">Buscar carteira</label>
+            <input id="pf-search" type="search" placeholder="Ex.: SEM_PMFG, Perifericas..." />
+          </div>
+          <div class="filter-group" style="min-width:auto">
+            <label>&nbsp;</label>
+            <button type="button" id="btn-reset-pf" class="btn-ghost">Limpar filtros</button>
+          </div>
+        </div>
+        <div class="filter-bar filter-bar-sub">
+          <div class="filter-group filter-grow">
+            <label for="port-select">Carteira selecionada <span id="pf-count" class="badge">0 opções</span> <button type="button" id="port-tx-badge" class="badge btn-badge-click" title="Clique para alternar custos de transação (0 / 10 / 20 / 30 bps)">Custos: 0 bps</button></label>
+            <select id="port-select"></select>
+          </div>
+          <div class="filter-group">
+            <label for="port-contrib-metric">Métrica de Contribuição</label>
+            <select id="port-contrib-metric">
+              <option value="dV">Contribuição Monetária</option>
+              <option value="pct_ret_log">% do Retorno Log</option>
+              <option value="risk_share">% do Risco (Variância)</option>
+              <option value="n_janelas">Nº de Janelas (Frequência)</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <div class="kpi-grid" id="port-kpis"></div>
+
+      <div id="port-thesis-note" class="card thesis-callout"></div>
+
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-head">
+            <h3>Evolução Patrimonial vs Benchmarks</h3>
+            <span class="hint">Capital inicial padronizado</span>
+          </div>
+          <div id="chart-port-curve" class="plot-box"></div>
+        </div>
+        <div class="card">
+          <div class="card-head">
+            <h3>Drawdown Histórico (Underwater)</h3>
+            <span class="hint">Queda percentual desde o topo</span>
+          </div>
+          <div id="chart-port-dd" class="plot-box"></div>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-head">
+            <h3>Maiores Contribuidoras &amp; Detratoras</h3>
+            <span class="hint">Top 12 positivas e 8 negativas (soma exata = 100%)</span>
+          </div>
+          <div id="chart-port-contrib" class="plot-box plot-tall"></div>
+        </div>
+        <div class="card">
+          <div class="card-head">
+            <h3>Retornos Anuais vs Índice</h3>
+            <span class="hint">Ano a ano (out-of-sample)</span>
+          </div>
+          <div id="chart-port-annual" class="plot-box plot-tall"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h3>Atribuição Detalhada por Ação nesta Carteira</h3>
+          <div class="head-actions">
+            <input id="port-contrib-search" type="search" placeholder="Filtrar ticker..." class="input-sm" />
+            <span id="port-contrib-check" class="badge badge-ok"></span>
+            <button type="button" id="btn-export-port-contrib" class="btn-ghost">⬇ Exportar CSV</button>
+          </div>
+        </div>
+        <div class="meta-note">
+          <strong>Como esta atribuição é calculada:</strong> a <em>Contribuição Monetária (Contrib. $)</em> usa o método exato de <strong>Carino diário</strong>, garantindo que a soma das contribuições individuais seja exatamente igual ao lucro líquido acumulado da carteira (<code>soma = 100%</code>). O <em>% Risco</em> mede a contribuição marginal à variância total da carteira (soma = 100% da variância). <em>Efic./Jan</em> avalia o retorno log médio por janela de presença.
+        </div>
+        <div class="table-wrap">
+          <table class="data-table" id="table-port-contrib">
+            <thead>
+              <tr>
+                <th data-sort="ticker">Ticker</th>
+                <th data-sort="n_janelas" class="num">Janelas</th>
+                <th data-sort="pct_janelas" class="num">% Tempo</th>
+                <th data-sort="max_streak" class="num">Max Streak</th>
+                <th data-sort="dV" class="num">Contrib. $</th>
+                <th data-sort="pct_lucro" class="num">% Lucro</th>
+                <th data-sort="pct_ret_log" class="num">% Ret. Log</th>
+                <th data-sort="risk_share" class="num">% Risco</th>
+                <th data-sort="hit_rate" class="num">Hit Rate</th>
+                <th data-sort="ret_medio_janela" class="num">Ret. Méd./Jan</th>
+                <th data-sort="eff_log_janela" class="num">Efic./Jan</th>
+                <th data-sort="ret_em_carteira" class="num">Ret. Em Cart.</th>
+                <th data-sort="ret_buy_hold" class="num">Buy &amp; Hold</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card" id="card-network-viewer">
+        <div class="card-head">
+          <h3>Visualização Interativa da Rede de Correlação (MST / AGM vs. PMFG / GPMF)</h3>
+          <div class="head-actions">
+            <span id="net-meta-badge" class="badge">—</span>
+          </div>
+        </div>
+        <div class="filter-bar" style="margin-bottom:10px">
+          <div class="filter-group">
+            <label for="net-topo">Topologia do Grafo</label>
+            <select id="net-topo">
+              <option value="PMFG" selected>PMFG (GPMF — Planar)</option>
+              <option value="MST">MST (AGM — Árvore)</option>
+            </select>
+          </div>
+          <div class="filter-group">
+            <label for="net-model">Ranking de Centralidade</label>
+            <select id="net-model">
+              <option value="SEM">SEM (MSE)</option>
+              <option value="SAM">SAM (MSA)</option>
+              <option value="Estatico">Estático</option>
+              <option value="MEAN">MEAN (Média Camadas)</option>
+              <option value="LAST">LAST (Última Janela)</option>
+            </select>
+          </div>
+          <div class="filter-group filter-grow">
+            <label for="net-snap">Snapshot Temporal (Janela)</label>
+            <select id="net-snap"></select>
+          </div>
+          <div class="filter-group">
+            <label for="net-k">Destaque Top-K</label>
+            <select id="net-k">
+              <option value="5">Top-5</option>
+              <option value="10" selected>Top-10</option>
+              <option value="20">Top-20</option>
+            </select>
+          </div>
+        </div>
+        <div class="net-legend">
+          <span><span class="net-dot" style="background:#2563eb"></span>Top-K Centrais (maior centralidade de autovetor)</span>
+          <span><span class="net-dot" style="background:#0d9488"></span>Top-K Periféricas (menor centralidade)</span>
+          <span><span class="net-dot" style="background:#94a3b8"></span>Demais ações</span>
+          <span class="hint">• Clique em qualquer nó para abrir a ação no Explorador</span>
+        </div>
+        <div id="chart-network" class="plot-box plot-tall"></div>
+      </div>
+
+      <div class="card" id="port-rebalance-card">
+        <div class="card-head">
+          <h3>Inspetor de Rebalanceamentos (Janela a Janela)</h3>
+          <div class="head-actions">
+            <span id="reb-window-label" class="badge">Janela 1</span>
+          </div>
+        </div>
+        <div class="slider-row">
+          <button id="reb-prev" class="btn-sm">◀</button>
+          <input id="reb-slider" type="range" min="1" max="158" value="1" />
+          <button id="reb-next" class="btn-sm">▶</button>
+        </div>
+        <p id="reb-meta" class="meta-line"></p>
+        <div class="table-wrap">
+          <table class="data-table" id="table-rebalance">
+            <thead>
+              <tr>
+                <th>Ticker</th>
+                <th>Grupo</th>
+                <th class="num">Rank Central.</th>
+                <th class="num">Retorno na Janela</th>
+                <th class="num">Contrib. na Carteira</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================================================================== -->
+    <!-- ABA 3: EXPLORADOR DE AÇÃO                                          -->
+    <!-- ================================================================== -->
+    <section id="tab-stock" class="tab-panel">
+      <div class="card filter-bar">
+        <div class="filter-group filter-grow">
+          <label for="stock-select">Selecionar Ação (Ticker)</label>
+          <select id="stock-select"></select>
+        </div>
+        <div class="filter-group">
+          <label for="stock-k-filter">Filtro Tamanho (K)</label>
+          <select id="stock-k-filter">
+            <option value="ALL">Todos (5, 10, 20)</option>
+            <option value="5">5 ações</option>
+            <option value="10" selected>10 ações (principal)</option>
+            <option value="20">20 ações</option>
+          </select>
+        </div>
+        <div class="filter-group filter-grow">
+          <label for="stock-overlay-port">Destacar períodos em carteira no gráfico de preço</label>
+          <select id="stock-overlay-port"></select>
+        </div>
+      </div>
+
+      <div class="kpi-grid" id="stock-kpis"></div>
+
+      <div class="card thesis-callout">
+        <div class="thesis-callout-head">
+          <span class="thesis-tag">Conceito da Dissertação • Centralidade de Autovetor</span>
+          <button type="button" class="link-btn" data-jump-tab="research">Ver fundamentação teórica →</button>
+        </div>
+        <p>Na arquitetura de grafos de correlação (Mantegna, 1999; Tumminello et al., 2005; Pozzi et al., 2013), o ranking de centralidade de autovetor separa o mercado em dois papéis estruturais: ações próximas do <strong>Rank 1 (Centrais)</strong> conectam-se a outros ativos muito influentes e tendem a atuar como âncoras defensivas de menor volatilidade em mercados emergentes; já ações próximas do <strong>Rank N (Periféricas)</strong> apresentam menor correlação sistêmica e ampliam o potencial de diversificação e retorno composto em mercados desenvolvidos. Compare <em>Ret. Em Cart.</em> com <em>Buy &amp; Hold</em> e observe as faixas sombreadas no gráfico de preço para avaliar se a rede acertou o <strong>timing dinâmico</strong> de entrada e saída no ativo.</p>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-head">
+            <h3>Em quais carteiras apareceu mais vezes</h3>
+            <span class="hint">Nº de janelas selecionadas</span>
+          </div>
+          <div id="chart-stock-freq" class="plot-box plot-tall"></div>
+        </div>
+        <div class="card">
+          <div class="card-head">
+            <h3>Quanto contribuiu para cada carteira</h3>
+            <div class="head-actions">
+              <select id="stock-contrib-metric" class="select-sm">
+                <option value="dV">Contribuição ($)</option>
+                <option value="pct_lucro">% do Lucro</option>
+                <option value="pct_ret_log">% do Retorno Log</option>
+                <option value="risk_share">% do Risco</option>
+              </select>
+            </div>
+          </div>
+          <div id="chart-stock-contrib" class="plot-box plot-tall"></div>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-head">
+            <h3>Heatmap de Presença — Modelo × Tipo</h3>
+            <span class="hint">Aparições nas carteiras K selecionado (ou K=10)</span>
+          </div>
+          <div id="chart-stock-heatmap" class="plot-box"></div>
+        </div>
+        <div class="card">
+          <div class="card-head">
+            <h3>Preço Buy-and-Hold &amp; Períodos em Carteira</h3>
+            <span class="hint">Faixas sombreadas = ativo presente na carteira escolhida</span>
+          </div>
+          <div id="chart-stock-price" class="plot-box"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h3>Evolução do Ranking de Centralidade</h3>
+          <span class="hint">Rank 1 = mais central | Rank N = mais periférica</span>
+        </div>
+        <div class="filter-inline-bar">
+          <label class="control-inline" for="stock-rank-topo">
+            <span>Topologia</span>
+            <select id="stock-rank-topo" class="select-sm">
+              <option value="PMFG">PMFG</option>
+              <option value="MST">MST</option>
+            </select>
+          </label>
+        </div>
+        <div id="chart-stock-ranks" class="plot-box"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h3>Detalhamento por Carteira para <span id="stock-table-ticker"></span></h3>
+          <span class="hint">Clique em uma carteira para abri-la no Explorador</span>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table" id="table-stock-ports">
+            <thead>
+              <tr>
+                <th data-sort="label">Carteira</th>
+                <th data-sort="topo">Topo</th>
+                <th data-sort="tipo">Tipo</th>
+                <th data-sort="k" class="num">K</th>
+                <th data-sort="n_janelas" class="num">Janelas</th>
+                <th data-sort="pct_janelas" class="num">% Tempo</th>
+                <th data-sort="max_streak" class="num">Max Streak</th>
+                <th data-sort="dV" class="num">Contrib. $</th>
+                <th data-sort="pct_lucro" class="num">% Lucro</th>
+                <th data-sort="pct_ret_log" class="num">% Ret. Log</th>
+                <th data-sort="risk_share" class="num">% Risco</th>
+                <th data-sort="hit_rate" class="num">Hit Rate</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h3>Ranking Global de Todas as Ações do Mercado</h3>
+          <div class="head-actions">
+            <input id="all-stocks-search" type="search" placeholder="Buscar ticker..." class="input-sm" />
+            <button type="button" id="btn-export-all-stocks" class="btn-ghost">⬇ Exportar CSV</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table" id="table-all-stocks">
+            <thead>
+              <tr>
+                <th data-sort="ticker">Ticker</th>
+                <th data-sort="app_total_k10" class="num">Aparições (K=10)</th>
+                <th data-sort="app_perif_k10" class="num">Perif.</th>
+                <th data-sort="app_cent_k10" class="num">Centrais</th>
+                <th data-sort="sum_contrib_k10" class="num">Soma Contrib. K=10</th>
+                <th data-sort="top_port_freq">Mais Frequente</th>
+                <th data-sort="top_port_contrib">Maior Contrib.</th>
+                <th data-sort="bh_cum_ret" class="num">B&amp;H Acum.</th>
+                <th data-sort="bh_sharpe" class="num">B&amp;H Sharpe</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================================================================== -->
+    <!-- ABA 4: COMPARADOR DE CARTEIRAS                                     -->
+    <!-- ================================================================== -->
+    <section id="tab-compare" class="tab-panel">
+      <div class="card thesis-callout">
+        <div class="thesis-callout-head">
+          <span class="thesis-tag">Sugestões de Comparação da Dissertação</span>
+          <button type="button" class="link-btn" data-jump-tab="research">Ver as 6 perguntas de pesquisa →</button>
+        </div>
+        <p>Use este comparador para testar diretamente os contrastes analisados na dissertação: <strong>MSE (<code>SEM</code>) vs. MSA (<code>SAM</code>)</strong> — <em>“Generalista Robusto”</em> vs. <em>“Especialista”</em>; <strong>GPMF (<code>PMFG</code>) vs. AGM (<code>MST</code>)</strong> — ganho informacional ao preservar <em>cliques</em>; <strong>Periféricas vs. Centrais</strong> — diversificação vs. mitigação de risco; e <strong>Redes Dinâmicas vs. Carteira Completa (1/N)</strong> (baseline equiponderado de DeMiguel et al., 2007).</p>
+      </div>
+
+      <div class="card filter-bar">
+        <div class="filter-group filter-grow"><label for="cmp-a">Carteira A</label><select id="cmp-a"></select></div>
+        <div class="filter-group filter-grow"><label for="cmp-b">Carteira B</label><select id="cmp-b"></select></div>
+        <div class="filter-group filter-grow"><label for="cmp-c">Carteira C (opcional)</label><select id="cmp-c"></select></div>
+        <div class="filter-group filter-grow"><label for="cmp-d">Carteira D (opcional)</label><select id="cmp-d"></select></div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-head"><h3>Retorno Acumulado Comparado</h3></div>
+          <div id="chart-cmp-curves" class="plot-box"></div>
+        </div>
+        <div class="card">
+          <div class="card-head"><h3>Drawdown Comparado</h3></div>
+          <div id="chart-cmp-dd" class="plot-box"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><h3>Comparação de Métricas Lado a Lado</h3></div>
+        <div class="table-wrap"><table class="data-table" id="table-cmp-metrics"></table></div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h3>Quais ações explicam a diferença entre Carteira A e Carteira B?</h3>
+          <span class="hint">Diferença de contribuição monetária (A − B)</span>
+        </div>
+        <div id="chart-cmp-diff" class="plot-box plot-tall"></div>
+      </div>
+    </section>
+
+    <!-- ================================================================== -->
+    <!-- ABA 5: ROBUSTEZ & TESTES (NOTEBOOK 05)                             -->
+    <!-- ================================================================== -->
+    <section id="tab-robustness" class="tab-panel">
+      <div id="rob-empty" class="card" style="display:none">
+        <p>Nenhum resultado de <code>testes_robustez/</code> encontrado para este mercado. Execute o notebook <code>05_Testes_Robustez_e_Sensibilidade.ipynb</code> e depois rode <code>python gerar_metricas_site.py</code>.</p>
+      </div>
+      <div id="rob-content">
+        <div class="card thesis-callout">
+          <div class="thesis-callout-head">
+            <span class="thesis-tag">Relação com a Formulação Matemática da Dissertação</span>
+            <button type="button" class="link-btn" data-jump-tab="research">Ver pipeline metodológico →</button>
+          </div>
+          <p>Estes 7 testes pós-defesa auditam diretamente as hipóteses estruturais das matrizes <strong>MSA (<code>SAM</code>)</strong> e <strong>MSE (<code>SEM</code>)</strong>: a distribuição de <strong><code>k*</code></strong> revela em qual janela ocorre <em>λ<sub>max</sub> = max<sub>t</sub> λ<sub>max</sub>(A<sup>(t)</sup>)</em> (Eq. de Huang et al., 2017); a massa <strong>η<sub>τ</sub></strong> mede quanta centralidade realmente se propaga causalmente após <code>k*</code>; a sensibilidade a <strong>γ</strong>, <strong>p<sub>max</sub></strong> e à forma de <strong>W</strong> testa o papel do acoplamento autorregressivo; e a <strong>permutação temporal</strong> + baselines <strong><code>MEAN</code></strong> e <strong><code>LAST</code></strong> verificam se a ordem cronológica das janelas agrega informação real.</p>
+        </div>
+
+        <div class="card filter-bar">
+          <div class="filter-group">
+            <label for="rob-tipo">Carteira nos Testes 6 e 7</label>
+            <select id="rob-tipo">
+              <option value="Perifericas_10" selected>Periféricas (K=10)</option>
+              <option value="Centrais_10">Centrais (K=10)</option>
+            </select>
+          </div>
+          <span class="hint" style="padding-bottom:6px">Altera os gráficos de sensibilidade (γ, p<sub>max</sub>, especificação de W) e os histogramas de permutação temporal.</span>
+        </div>
+
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-head"><h3>1. Camada Dominante (k*)</h3><span class="hint">Distribuição nos blocos de 10 janelas</span></div>
+            <div id="chart-rob-domk" class="plot-box"></div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h3>1. Massa Média por Camada no SEM (η<sub>τ</sub>)</h3><span class="hint">Concentração temporal do score</span></div>
+            <div id="chart-rob-eta" class="plot-box"></div>
+          </div>
+        </div>
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-head"><h3>4. Concordância de Ranking (Spearman ρ<sub>S</sub>)</h3></div>
+            <div id="chart-rob-rank" class="plot-box plot-tall"></div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h3>5. Turnover Mensal Médio (K=10)</h3></div>
+            <div id="chart-rob-turnover" class="plot-box plot-tall"></div>
+          </div>
+        </div>
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-head"><h3 id="rob-title-gamma">6. Sensibilidade à Intensidade γ (Periféricas K=10)</h3></div>
+            <div id="chart-rob-gamma" class="plot-box"></div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h3 id="rob-title-maxp">6. Sensibilidade à Ordem p<sub>max</sub> (Periféricas K=10)</h3></div>
+            <div id="chart-rob-maxp" class="plot-box"></div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-head"><h3 id="rob-title-modow">6. Especificação Funcional de W (Periféricas K=10)</h3></div>
+          <div id="chart-rob-modow" class="plot-box"></div>
+        </div>
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-head"><h3 id="rob-title-perm-mst">7. Permutação Temporal — MST (Periféricas K=10)</h3></div>
+            <div id="chart-rob-perm-mst" class="plot-box"></div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h3 id="rob-title-perm-pmfg">7. Permutação Temporal — PMFG (Periféricas K=10)</h3></div>
+            <div id="chart-rob-perm-pmfg" class="plot-box"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================================================================== -->
+    <!-- ABA 6: ESTATÍSTICA PESADA & SIGNIFICÂNCIA                           -->
+    <!-- ================================================================== -->
+    <section id="tab-stats" class="tab-panel">
+      <div id="stats-empty" class="card" style="display:none">
+        <p>O bloco de estatística pesada ainda não foi calculado para este mercado. Execute <code>python gerar_metricas_site.py --mercado ...</code>.</p>
+      </div>
+      <div id="stats-content">
+        <div class="card callout">
+          <strong>Conexão com a Dissertação &amp; Como ler esta aba:</strong> na seção <em>“Interpretação dos Resultados dos Testes Estatísticos”</em> da dissertação publicada, o teste não paramétrico <strong>Mann-Whitney U</strong> janela-a-janela (25 pregões) identificou significância sobretudo em <strong>risco/volatilidade</strong>, enquanto os diferenciais de retorno cresceram principalmente via juros compostos ao longo de 15 anos. Este módulo expande a dissertação com inferência de horizonte longo e controle de múltiplos testes (<strong>PSR</strong>, <strong>DSR</strong> com <em>N<sub>eff</sub></em> espectral, <strong>MinTRL</strong>, <strong>Newey-West HAC</strong>, bootstrap estacionário em blocos de <strong>Ledoit-Wolf</strong>, <strong>Monte Carlo</strong> de 2.000 carteiras aleatórias, <strong>White’s Reality Check</strong> e <strong>Hansen’s SPA</strong>). Um p-valor &lt; 0,05 (ou <strong>DSR ≥ 0,95</strong> / <strong>q-FDR &lt; 0,05</strong>) indica evidência estatística forte; valores maiores sugerem que o resultado ainda pode ser compatível com o acaso.
+        </div>
+
+        <div class="kpi-grid" id="stats-global-kpis"></div>
+
+        <div class="card filter-bar">
+          <div class="filter-group">
+            <label for="st-topo">Topologia</label>
+            <select id="st-topo">
+              <option value="ALL">Todas</option>
+              <option value="PMFG">PMFG</option>
+              <option value="MST">MST</option>
+            </select>
+          </div>
+          <div class="filter-group">
+            <label for="st-origem">Modelo</label>
+            <select id="st-origem">
+              <option value="ALL">Todos</option>
+              <option value="SEM">SEM (MSE)</option>
+              <option value="SAM">SAM (MSA)</option>
+              <option value="Estatico">Estático</option>
+              <option value="MEAN">MEAN (Média Camadas)</option>
+              <option value="LAST">LAST (Última Janela)</option>
+            </select>
+          </div>
+          <div class="filter-group">
+            <label for="st-tipo">Tipo</label>
+            <select id="st-tipo">
+              <option value="ALL">Todos</option>
+              <option value="Perifericas">Periféricas</option>
+              <option value="Centrais">Centrais</option>
+              <option value="Hibrida">Híbrida</option>
+            </select>
+          </div>
+          <div class="filter-group">
+            <label for="st-k">Tamanho (K)</label>
+            <select id="st-k">
+              <option value="ALL">Todos</option>
+              <option value="5">5 ações</option>
+              <option value="10" selected>10 ações (principal)</option>
+              <option value="20">20 ações</option>
+            </select>
+          </div>
+          <div class="filter-group">
+            <label for="st-bench-ref">Referência do Veredito</label>
+            <select id="st-bench-ref">
+              <option value="indice" selected>vs. Índice (padrão)</option>
+              <option value="completa">vs. Completa 1/N &amp; Acaso (rigoroso)</option>
+            </select>
+          </div>
+          <div class="filter-group">
+            <label for="st-veredito">Veredito</label>
+            <select id="st-veredito">
+              <option value="ALL">Todos</option>
+              <option value="Significativo">Significativo</option>
+              <option value="Evidencia Moderada">Evidência Moderada</option>
+              <option value="Indistinguivel do Acaso">Indistinguível do Acaso</option>
+            </select>
+          </div>
+          <div class="filter-group" style="min-width:auto">
+            <label>&nbsp;</label>
+            <button type="button" id="btn-reset-st" class="btn-ghost">Limpar filtros</button>
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-head">
+              <h3>Distribuição do Acaso (Monte Carlo — 2.000 carteiras aleatórias)</h3>
+              <select id="st-rand-k" class="select-sm">
+                <option value="5">K = 5</option>
+                <option value="10" selected>K = 10</option>
+                <option value="20">K = 20</option>
+              </select>
+            </div>
+            <div id="chart-st-random" class="plot-box"></div>
+          </div>
+          <div class="card">
+            <div class="card-head">
+              <h3>PSR (&gt; Índice) vs. Deflated Sharpe Ratio (DSR)</h3>
+              <span class="hint">Penalização por múltiplos testes (N<sub>eff</sub>)</span>
+            </div>
+            <div id="chart-st-dsr" class="plot-box"></div>
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-head">
+              <h3>Forest Plot com Intervalo de Confiança 95%</h3>
+              <select id="st-forest-mode" class="select-sm">
+                <option value="alpha">Alpha Anual. (Newey-West HAC)</option>
+                <option value="lw_ind">Δ Sharpe (Ledoit-Wolf vs Índice)</option>
+                <option value="lw_comp">Δ Sharpe (Ledoit-Wolf vs Completa)</option>
+              </select>
+            </div>
+            <div id="chart-st-forest" class="plot-box plot-tall"></div>
+          </div>
+          <div class="card">
+            <div class="card-head">
+              <h3>Estabilidade por Regime / Subperíodo (Sharpe)</h3>
+              <span class="hint">2009–2013 • 2014–2019 • 2020–2025</span>
+            </div>
+            <div id="chart-st-regimes" class="plot-box plot-tall"></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h3>Efeito Periféricas 10 vs. Centrais 10 (Ledoit-Wolf Pareado)</h3>
+            <span class="hint">Δ SR = Sharpe(Periféricas) − Sharpe(Centrais) com IC 95% bootstrap</span>
+          </div>
+          <div id="chart-st-pvc" class="plot-box"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h3>Tabela Completa de Diagnósticos Estatísticos</h3>
+            <div class="head-actions">
+              <span id="st-table-count" class="badge">0 carteiras</span>
+              <button type="button" id="btn-export-stats" class="btn-ghost">⬇ Exportar CSV</button>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table" id="table-stats">
+              <thead>
+                <tr>
+                  <th data-sort="label">Carteira</th>
+                  <th data-sort="sharpe" class="num">Sharpe</th>
+                  <th data-sort="psr0" class="num">PSR(&gt;0)</th>
+                  <th data-sort="psr_ind" class="num">PSR(&gt;Ind)</th>
+                  <th data-sort="dsr" class="num">DSR</th>
+                  <th data-sort="mintrl_ind" class="num">MinTRL (a)</th>
+                  <th data-sort="alpha" class="num">Alpha HAC</th>
+                  <th data-sort="alpha_p" class="num">p-Alpha</th>
+                  <th data-sort="alpha_q" class="num">q-FDR</th>
+                  <th data-sort="lw_ind_dsr" class="num">LW ΔSR</th>
+                  <th data-sort="lw_ind_p" class="num">p-LW</th>
+                  <th data-sort="lw_comp_p" class="num">p-LW (Comp.)</th>
+                  <th data-sort="rand_pct" class="num">Pct. Aleat.</th>
+                  <th data-sort="rand_p" class="num">p-Rand</th>
+                  <th data-sort="wilc_p" class="num">p-Wilc.</th>
+                  <th data-sort="regimes_ok" class="num">Regimes &gt; Ind</th>
+                  <th data-sort="veredito">Veredito</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================================================================== -->
+    <!-- MODO MULTI-MERCADO (ALL): 3 ABAS COMPARATIVAS AME × BRA × EUR      -->
+    <!-- ================================================================== -->
+    <section id="tab-mm-ranking" class="tab-panel">
+      <div id="mm-ranking-note" class="card thesis-callout"></div>
+      <div class="kpi-grid" id="mm-kpis"></div>
+
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-head">
+            <h3>Benchmarks × Tipos × Top-1 nos 3 Mercados</h3>
+            <span class="hint" id="mm-bench-hint">Na métrica selecionada</span>
+          </div>
+          <div id="chart-mm-bench" class="plot-box"></div>
+        </div>
+        <div class="card">
+          <div class="card-head">
+            <h3>Curvas Acumuladas (Base 100) — Top-1 vs Índice</h3>
+            <span class="hint">Trajetórias normalizadas nos 3 mercados</span>
+          </div>
+          <div id="chart-mm-curves" class="plot-box"></div>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-head">
+            <h3>Mapa de Calor: Ranking Intra-Mercado (Estratégia × Mercado)</h3>
+            <span class="hint">1 = melhor no mercado • ordenado pela pontuação média</span>
+          </div>
+          <div id="chart-mm-heatmap" class="plot-box plot-tall"></div>
+        </div>
+        <div class="card">
+          <div class="card-head">
+            <h3>Risco × Retorno Anualizado (AME × BRA × EUR)</h3>
+            <span class="hint">Clique em um ponto para abrir a carteira no respectivo mercado</span>
+          </div>
+          <div id="chart-mm-scatter" class="plot-box plot-tall"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h3>Ranking Agregado Intermercado (Estilo Tabela da Dissertação)</h3>
+          <div class="head-actions">
+            <span id="mm-table-count" class="badge">0 estratégias</span>
+            <button type="button" id="btn-export-mm-ranking" class="btn-ghost">⬇ Exportar CSV</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table" id="table-mm-ranking">
+            <thead>
+              <tr>
+                <th data-sort="pos" class="num">Pos.</th>
+                <th data-sort="label">Estratégia</th>
+                <th data-sort="origem">Modelo</th>
+                <th data-sort="topo">Topo</th>
+                <th data-sort="tipo">Tipo</th>
+                <th data-sort="avg_rank" class="num">Pont. Média</th>
+                <th data-sort="r_AME" class="num">#AME</th>
+                <th data-sort="v_AME" class="num">AME</th>
+                <th data-sort="r_BRA" class="num">#BRA</th>
+                <th data-sort="v_BRA" class="num">BRA</th>
+                <th data-sort="r_EUR" class="num">#EUR</th>
+                <th data-sort="v_EUR" class="num">EUR</th>
+                <th data-sort="avg_val" class="num">Média 3 Mkts</th>
+                <th data-sort="avg_diff_ind" class="num">Δ vs Índice</th>
+                <th data-sort="avg_turn" class="num">Turnover Méd.</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section id="tab-mm-factors" class="tab-panel">
+      <div class="card thesis-callout">
+        <div class="thesis-callout-head">
+          <span class="thesis-tag">Análise Fatorial da Dissertação • Tabelas Agregadas Intermercado</span>
+          <button type="button" class="link-btn" data-jump-tab="research">Ver perguntas de pesquisa →</button>
+        </div>
+        <p>Esta aba reproduz diretamente as 5 comparações agregadas da seção <em>“Análise Agregada das Características Estratégicas”</em> da dissertação publicada (<strong>Tipo de Carteira</strong>, <strong>Tipo de Rede Dinâmica vs. Estática</strong>, <strong>Modelo Agregado</strong>, <strong>Método de Filtragem AGM vs. GPMF</strong> e <strong>Análise Cruzada Modelo × Tipo</strong>), permitindo verificar em tempo real se as conclusões (como o papel <em>“Especialista”</em> do <code>MSA/SAM</code> e <em>“Generalista Robusto”</em> do <code>MSE/SEM</code>) se mantêm sob diferentes métricas e tamanhos <code>K</code>.</p>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-head">
+            <h3>Tipo de Carteira por Mercado</h3>
+            <span class="hint">Inversão estrutural Brasil vs. EUA</span>
+          </div>
+          <div id="chart-mm-tipo" class="plot-box"></div>
+        </div>
+        <div class="card">
+          <div class="card-head">
+            <h3>Modelo Agregado por Mercado</h3>
+            <span class="hint">Média da métrica selecionada</span>
+          </div>
+          <div id="chart-mm-modelo" class="plot-box"></div>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-head">
+            <h3>Filtragem (PMFG vs MST) &amp; Rede (Dinâmica vs Estática)</h3>
+            <span class="hint">Comparação direta entre mercados</span>
+          </div>
+          <div id="chart-mm-topo-dyn" class="plot-box"></div>
+        </div>
+        <div class="card">
+          <div class="card-head">
+            <h3>Análise Cruzada Modelo × Tipo (Pontuação Média)</h3>
+            <span class="hint">Menor pontuação média = melhor consistência</span>
+          </div>
+          <div id="chart-mm-cross" class="plot-box"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h3>Perfil Multi-Métrica Comparativo dos 3 Mercados (Radar Normalizado 0–100)</h3>
+          <span class="hint">Normalização relativa entre os 3 mercados em 6 dimensões complementares</span>
+        </div>
+        <div id="chart-mm-radar" class="plot-box plot-tall"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h3>Tabelas de Pontuação Média Agregada (Estilo Dissertação)</h3>
+          <span class="hint">Menor pontuação média = melhor ranking nos 3 mercados</span>
+        </div>
+        <div id="mm-factor-tables" class="factor-tables-grid"></div>
+      </div>
+    </section>
+
+    <section id="tab-mm-stats" class="tab-panel">
+      <div class="card thesis-callout">
+        <div class="thesis-callout-head">
+          <span class="thesis-tag">Auditoria Estatística &amp; Robustez Comparada (AME × BRA × EUR)</span>
+          <button type="button" class="link-btn" data-jump-tab="research">Ver fundamentação teórica →</button>
+        </div>
+        <p>Comparar apenas contra o índice de mercado pode esconder efeitos de equiponderação (<code>1/N</code>). No painel abaixo, contrastamos os 3 mercados simultaneamente frente ao <strong>Índice</strong>, à <strong>Carteira Completa (1/N)</strong> e ao <strong>Monte Carlo aleatório (2.000 carteiras)</strong>: observe como o <strong>Brasil (<code>BRA</code>)</strong> é o único mercado que supera significativamente <em>ambos</em> os benchmarks sob controle de múltiplos testes (White RC &amp; Hansen SPA).</p>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h3>Resumo Estatístico Consolidado dos 3 Mercados (M = 80 estratégias/mercado)</h3>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table" id="table-mm-stats-summary"></table>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-head">
+            <h3>P-valores Globais: White RC &amp; Hansen SPA</h3>
+            <span class="hint">Linha tracejada em p = 0,05 (abaixo = evidência forte)</span>
+          </div>
+          <div id="chart-mm-spa" class="plot-box"></div>
+        </div>
+        <div class="card">
+          <div class="card-head">
+            <h3>Efeito Pareado: Periféricas 10 − Centrais 10 (Ledoit-Wolf ΔSR)</h3>
+            <span class="hint">Positivo = Periféricas melhores • Negativo = Centrais melhores</span>
+          </div>
+          <div id="chart-mm-pvc" class="plot-box"></div>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-head">
+            <h3>Eficiência vs. Giro: Turnover × Sharpe (K = 10)</h3>
+            <span class="hint">Média por modelo nos 3 mercados (custo implícito de rebalanceamento)</span>
+          </div>
+          <div id="chart-mm-turn-sr" class="plot-box"></div>
+        </div>
+        <div class="card">
+          <div class="card-head">
+            <h3>Robustez Intermercado (Notebook 05): Massa η<sub>9</sub> &amp; Z-Score de Permutação</h3>
+            <span class="hint">Concentração na última camada do SEM e teste de ordem temporal</span>
+          </div>
+          <div id="chart-mm-rob" class="plot-box"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================================================================== -->
+    <!-- ABA 7: SOBRE A PESQUISA & CONCEITOS (DISSERTAÇÃO UNICAMP)          -->
+    <!-- ================================================================== -->
+    <section id="tab-research" class="tab-panel">
+      <div class="card research-hero">
+        <div class="research-hero-top">
+          <span class="research-eyebrow">Dissertação de Mestrado • FT / UNICAMP (2025)</span>
+          <h2 class="research-title">Redes Estáticas e Temporais na Otimização de Portfólios de Ações: Uma Análise entre Mercados Desenvolvidos e Emergentes</h2>
+        </div>
+
+        <div class="research-actions">
+          <a class="btn-paper" href="https://repositorio.unicamp.br/acervo/detalhe/1518208" target="_blank" rel="noopener noreferrer">
+            📄 Ler Dissertação Completa no Repositório UNICAMP ↗
+          </a>
+          <button type="button" id="btn-copy-bibtex" class="btn-secondary">📋 Copiar citação BibTeX</button>
+          <span id="bibtex-feedback" class="bibtex-feedback" aria-live="polite"></span>
+        </div>
+
+        <div class="meta-grid">
+          <div class="meta-item">
+            <div class="meta-item-label">Autor</div>
+            <div class="meta-item-val"><strong>Matheus Rosisca Padovani</strong></div>
+          </div>
+          <div class="meta-item">
+            <div class="meta-item-label">Orientador</div>
+            <div class="meta-item-val">Prof. Dr. João Roberto Bertini Júnior</div>
+          </div>
+          <div class="meta-item">
+            <div class="meta-item-label">Instituição &amp; Programa</div>
+            <div class="meta-item-val">Faculdade de Tecnologia (FT) — UNICAMP<br />Mestrado em Tecnologia (Sistemas de Informação e Comunicação)</div>
+          </div>
+          <div class="meta-item">
+            <div class="meta-item-label">Data da Defesa</div>
+            <div class="meta-item-val">30 de julho de 2025</div>
+          </div>
+          <div class="meta-item">
+            <div class="meta-item-label">Banca Examinadora</div>
+            <div class="meta-item-val">Prof. Dr. André Leon Sampaio Gradvohl (FT/UNICAMP)<br />Profa. Dra. Marislei Nishijima (IRI/USP)<br />Prof. Dr. Francisco Aparecido Rodrigues (ICMC/USP)</div>
+          </div>
+          <div class="meta-item">
+            <div class="meta-item-label">Repositório Oficial</div>
+            <div class="meta-item-val"><a class="footer-link" href="https://repositorio.unicamp.br/acervo/detalhe/1518208" target="_blank" rel="noopener noreferrer">repositorio.unicamp.br/<wbr />acervo/<wbr />detalhe/<wbr />1518208 ↗</a></div>
+          </div>
+        </div>
+
+        <div class="kw-list">
+          <span class="hint"><strong>Palavras-chave:</strong></span>
+          <span class="kw-chip">Grafos de correlação</span>
+          <span class="kw-chip">Otimização de portfólio</span>
+          <span class="kw-chip">Redes multicamadas</span>
+          <span class="kw-chip">Redes temporais</span>
+          <span class="kw-chip">Mercado Financeiro</span>
+        </div>
+
+        <details class="bibtex-details">
+          <summary>Visualizar registro BibTeX completo</summary>
+          <pre id="bibtex-code" class="bibtex-block">@mastersthesis{padovani2025redes,
+  author  = {Padovani, Matheus Rosisca},
+  title   = {Redes Est{\'a}ticas e Temporais na Otimiza{\c{c}}{\~a}o de Portf{\'o}lios de A{\c{c}}{\~o}es: Uma An{\'a}lise entre Mercados Desenvolvidos e Emergentes},
+  school  = {Faculdade de Tecnologia, Universidade Estadual de Campinas (UNICAMP)},
+  address = {Limeira, SP, Brasil},
+  year    = {2025},
+  month   = {jul},
+  type    = {Disserta{\c{c}}{\~a}o (Mestrado em Tecnologia)},
+  note    = {Orientador: Prof. Dr. Jo{\~a}o Roberto Bertini J{\'u}nior. Defesa em 30/07/2025},
+  url     = {https://repositorio.unicamp.br/acervo/detalhe/1518208}
+}</pre>
+        </details>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h3>As 3 Contribuições Originais da Dissertação</h3>
+          <span class="hint">Síntese da Introdução</span>
+        </div>
+        <div class="contrib-grid">
+          <div class="contrib-card">
+            <h4>1. Modelo Simplificado MSA (<code>SAM</code>)</h4>
+            <p>Proposição e avaliação da <strong>Matriz Supra-Adjacente Diagonal (MSA / MSAD)</strong>, que organiza as janelas temporais em blocos diagonais independentes (<code>W = 0</code>), respeitando a causalidade com menor custo computacional e servindo como ablação direta do acoplamento temporal do <code>MSE</code>.</p>
+          </div>
+          <div class="contrib-card">
+            <h4>2. AGM (<code>MST</code>) em Redes Supra-Temporais</h4>
+            <p>Primeira integração sistemática da topologia de <strong>Árvore Geradora Mínima (AGM / MST)</strong> dentro de matrizes supra-temporais (<strong>MSA</strong> e <strong>MSE</strong>), permitindo contrastar sua parcimônia (<em>N − 1</em> arestas) contra a densidade planar do <strong>GPMF (PMFG)</strong>.</p>
+          </div>
+          <div class="contrib-card">
+            <h4>3. Mercado Emergente vs. Desenvolvidos</h4>
+            <p>Primeira avaliação empírica de seleção de portfólios baseada em centralidade de redes multicamadas em um <strong>mercado emergente (Brasil)</strong> contrastado com dois <strong>mercados desenvolvidos (Estados Unidos e Europa)</strong> sob o mesmo protocolo <em>walk-forward</em>.</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h3>Tabela De-Para: Terminologia da Dissertação ↔ Painel Interativo</h3>
+          <span class="hint">Português (texto acadêmico) vs. Inglês (código/painel)</span>
+        </div>
+        <div class="table-wrap table-research">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Na Dissertação (PT)</th>
+                <th>No Painel / Código (EN)</th>
+                <th>Origem</th>
+                <th>Descrição Conceitual</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>AGM</strong> (Árvore Geradora Mínima)</td>
+                <td><code>MST</code></td>
+                <td>Dissertação</td>
+                <td>Mantegna (1999): grafo conexo e acíclico com <em>N − 1</em> arestas de menor distância ultramétrica.</td>
+              </tr>
+              <tr>
+                <td><strong>GPMF</strong> (Grafo Planar Maximamente Filtrado)</td>
+                <td><code>PMFG</code></td>
+                <td>Dissertação</td>
+                <td>Tumminello et al. (2005): grafo planar com <em>3(N − 2)</em> arestas; preserva <em>cliques</em> de 3 e 4 nós e maior densidade local.</td>
+              </tr>
+              <tr>
+                <td><strong>MSA / MSAD</strong> (Matriz Supra-Adjacente Diagonal)</td>
+                <td><code>SAM</code></td>
+                <td>Dissertação (original)</td>
+                <td>Matriz bloco-diagonal <em>NT × NT</em> com matrizes intra-janela <em>A<sup>(t)</sup></em> e acoplamento nulo (<em>W = 0</em>). Chamado de <em>“O Especialista”</em>.</td>
+              </tr>
+              <tr>
+                <td><strong>MSE</strong> (Matriz Supra-Evolutiva)</td>
+                <td><code>SEM</code></td>
+                <td>Dissertação</td>
+                <td>Inspirada em Huang et al. (2017) e Zhao et al. (2018): triangular inferior com acoplamento causal <em>W</em> entre janelas. <em>“O Generalista Robusto”</em>.</td>
+              </tr>
+              <tr>
+                <td><strong>Estático</strong> (<code>E_AGM</code> / <code>E_GPMF</code>)</td>
+                <td><code>SMST</code> / <code>SPMFG</code></td>
+                <td>Dissertação</td>
+                <td>Agrega todos os 325 pregões do bloco em uma única matriz de correlação de Pearson antes de filtrar e calcular o autovetor.</td>
+              </tr>
+              <tr>
+                <td><strong>Portfólio Central</strong> (<code>-C</code>)</td>
+                <td><code>Centrais</code></td>
+                <td>Dissertação</td>
+                <td>Seleciona as <em>K</em> ações com <strong>maiores</strong> valores de centralidade de autovetor (núcleo altamente correlacionado).</td>
+              </tr>
+              <tr>
+                <td><strong>Portfólio Periférico</strong> (<code>-P</code>)</td>
+                <td><code>Perifericas</code></td>
+                <td>Dissertação</td>
+                <td>Seleciona as <em>K</em> ações com <strong>menores</strong> valores de centralidade de autovetor (baixa correlação e diversificação).</td>
+              </tr>
+              <tr>
+                <td><strong>Carteira Completa</strong> (<em>1/N</em>)</td>
+                <td><code>Completa</code></td>
+                <td>Dissertação</td>
+                <td>Baseline equiponderado de todos os <em>N</em> ativos disponíveis em cada janela (DeMiguel et al., 2007), livre de viés de índice.</td>
+              </tr>
+              <tr>
+                <td><strong>Índices de Referência</strong></td>
+                <td><code>INDICE</code></td>
+                <td>Dissertação</td>
+                <td>Benchmarks oficiais: <strong>S&amp;P 100</strong> (<code>AME</code>), <strong>Ibovespa</strong> (<code>BRA</code>) e <strong>EURO STOXX 50</strong> (<code>EUR</code>).</td>
+              </tr>
+              <tr>
+                <td><em>Trabalho Futuro</em> — Estratégias Híbridas</td>
+                <td><code>Hibrida</code></td>
+                <td>Extensão pós-defesa</td>
+                <td>Combina metade de ativos <em>Centrais</em> (estabilidade) e metade <em>Periféricos</em> (diversificação), atendendo sugestão das Conclusões.</td>
+              </tr>
+              <tr>
+                <td>Baseline Média das Camadas</td>
+                <td><code>MEAN</code></td>
+                <td>Extensão pós-defesa</td>
+                <td>Média aritmética simples (1/10 cada) dos autovetores normalizados das 10 janelas do bloco, sem acoplamento <em>W</em>.</td>
+              </tr>
+              <tr>
+                <td>Baseline Última Janela</td>
+                <td><code>LAST</code></td>
+                <td>Extensão pós-defesa</td>
+                <td>Snapshot míope usando apenas os últimos 100 pregões, descartando as 9 janelas históricas anteriores do bloco.</td>
+              </tr>
+              <tr>
+                <td>Tamanhos <em>K</em>, Robustez &amp; Inferência</td>
+                <td><code>K ∈ {5,10,20}</code> / Abas 5 e 6</td>
+                <td>Extensão pós-defesa</td>
+                <td>Análise de concentração, atribuição exata Carino, 7 testes de ablação/permutação e estatística pesada (DSR, LW, HAC, SPA).</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h3>Pipeline Metodológico da Dissertação (6 Etapas)</h3>
+          <span class="hint">Resumo da Metodologia (Cap. de Materiais e Métodos)</span>
+        </div>
+        <div class="pipeline-grid">
+          <div class="pipeline-step">
+            <div class="pipeline-step-head">
+              <span class="step-num">1</span>
+              <h4>Log-retornos &amp; Janelas Deslizantes</h4>
+            </div>
+            <p>Séries diárias de preços são convertidas em retornos logarítmicos e segmentadas em janelas de <strong>100 pregões</strong> com passo de <strong>25 pregões</strong>. Cada bloco temporal agrega <em>T = 10</em> janelas consecutivas, cobrindo <strong>325 pregões</strong> históricos.</p>
+            <div class="formula-box">r<sub>i,t</sub> = ln(P<sub>i,t</sub> / P<sub>i,t−1</sub>) &nbsp;|&nbsp; (10 − 1)×25 + 100 = 325</div>
+          </div>
+
+          <div class="pipeline-step">
+            <div class="pipeline-step-head">
+              <span class="step-num">2</span>
+              <h4>Correlação &amp; Distância Ultramétrica</h4>
+            </div>
+            <p>Em cada janela calcula-se a matriz de correlação de Pearson <em>ρ<sub>ij</sub></em> entre os pares de ações, transformada na distância métrica de Mantegna (1999) no intervalo <code>[0, 2]</code>, garantindo simetria e não negatividade.</p>
+            <div class="formula-box">d<sub>ij</sub> = √(2 · (1 − ρ<sub>ij</sub>)) &nbsp;∈ [0, 2]</div>
+          </div>
+
+          <div class="pipeline-step">
+            <div class="pipeline-step-head">
+              <span class="step-num">3</span>
+              <h4>Filtragem Topológica (AGM vs. GPMF)</h4>
+            </div>
+            <p>Para eliminar ruído de correlações espúrias, a matriz completa é filtrada em duas topologias clássicas: <strong>AGM (<code>MST</code>)</strong>, com estrutura de árvore mínima, e <strong>GPMF (<code>PMFG</code>)</strong>, grafo planar mais rico que retém <em>cliques</em> setoriais.</p>
+            <div class="formula-box">AGM: N − 1 arestas &nbsp;|&nbsp; GPMF: 3(N − 2) arestas</div>
+          </div>
+
+          <div class="pipeline-step">
+            <div class="pipeline-step-head">
+              <span class="step-num">4</span>
+              <h4>Supra-Matrizes (MSA &amp; MSE)</h4>
+            </div>
+            <p>As 10 camadas <em>A<sup>(t)</sup></em> ocupam a diagonal principal da supra-matriz <em>NT × NT</em>. Na <strong>MSA (<code>SAM</code>)</strong> os blocos fora da diagonal são nulos; na <strong>MSE (<code>SEM</code>)</strong> a triangular inferior recebe os pesos causais <em>W<sub>t<sub>a</sub>,t<sub>b</sub></sub></em> extraídos via AR/ARIMA sobre a força de correlação <em>f<sub>a</sub>(t)</em>, reescalados para <code>[−1, 1]</code>.</p>
+            <div class="formula-box">f<sub>a</sub>(t) = ∑<sub>i≠a</sub> ρ<sub>a,i</sub>(t) &nbsp;→&nbsp; φ<sub>lag</sub> ∈ [−1, 1]</div>
+          </div>
+
+          <div class="pipeline-step">
+            <div class="pipeline-step-head">
+              <span class="step-num">5</span>
+              <h4>Centralidade de Autovetor Multicamadas</h4>
+            </div>
+            <p>Pela estrutura bloco-triangular inferior (Huang et al., 2017; Zhao et al., 2018), o maior autovalor global ocorre na camada dominante <em>k*</em>. Apenas no <strong>MSE</strong> a centralidade se propaga iterativamente para <em>t &gt; k*</em> via <em>W</em>; na <strong>MSA</strong> o escore resume-se a <em>ξ<sup>(k*)</sup></em>.</p>
+            <div class="formula-box">λ<sub>max</sub> = max<sub>t</sub> λ<sub>max</sub>(A<sup>(t)</sup>) &nbsp;|&nbsp; (A<sup>(t)</sup> − λ<sub>max</sub>I)ξ<sup>(t)</sup> = −∑ W<sup>(t,j)</sup>ξ<sup>(j)</sup> &nbsp;|&nbsp; C<sub>i</sub> = ∑ ξ<sub>i</sub><sup>(t)</sup></div>
+          </div>
+
+          <div class="pipeline-step">
+            <div class="pipeline-step-head">
+              <span class="step-num">6</span>
+              <h4>Validação Prospectiva (Walk-Forward)</h4>
+            </div>
+            <p>Os <em>K</em> ativos de maior centralidade (<strong>Centrais</strong>) ou menor centralidade (<strong>Periféricas</strong>) são alocados com pesos iguais (<code>1/K</code>) e testados <em>out-of-sample</em> nos <strong>25 pregões úteis seguintes</strong>, sem viés de antecipação (<em>look-ahead bias</em>).</p>
+            <div class="formula-box">Treino [t−9, t] (325 d) → Teste t+1 (25 d)</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h3>As 6 Perguntas de Pesquisa &amp; Síntese dos Achados</h3>
+          <span class="hint">Baseado na Introdução, Discussão e Conclusões da dissertação</span>
+        </div>
+        <div class="qp-grid">
+          <div class="qp-card">
+            <div class="qp-head">
+              <span class="qp-badge">QP1</span>
+              <h4>Mercado Desenvolvido vs. Emergente</h4>
+            </div>
+            <p>O comportamento ótimo de portfólios baseados em centralidade muda entre mercados maduros (EUA e Europa) e emergentes (Brasil)?</p>
+            <div class="qp-finding"><strong>Achado:</strong> Sim. Em mercados desenvolvidos (volatilidade &lt; 20% e alta liquidez), <strong>Periféricas</strong> tendem a capturar maior diversificação e retorno. No Brasil (volatilidade ~21–24%, juros altos e concentração setorial em commodities e bancos), o padrão inverte e favorece <strong>Centrais</strong> como âncoras defensivas.</div>
+          </div>
+
+          <div class="qp-card">
+            <div class="qp-head">
+              <span class="qp-badge">QP2</span>
+              <h4>Dualidade Centrais vs. Periféricas</h4>
+            </div>
+            <p>Qual é o perfil de risco e retorno característico das carteiras centrais em oposição às periféricas?</p>
+            <div class="qp-finding"><strong>Achado:</strong> <strong>Centrais</strong> priorizam preservação de capital e exibem volatilidade estatisticamente menor; <strong>Periféricas</strong> entregam maior potencial de retorno composto e eficiência ajustada ao risco em regimes estáveis ou laterais, evidenciando forte dependência de regime cíclico.</div>
+          </div>
+
+          <div class="qp-card">
+            <div class="qp-head">
+              <span class="qp-badge">QP3</span>
+              <h4>Filtragem AGM (<code>MST</code>) vs. GPMF (<code>PMFG</code>)</h4>
+            </div>
+            <p>A maior densidade topológica e a preservação de <em>cliques</em> no GPMF superam a simplicidade da AGM na seleção de ações?</p>
+            <div class="qp-finding"><strong>Achado:</strong> Na dissertação, o <strong>GPMF (<code>PMFG</code>)</strong> superou sistematicamente a <strong>AGM (<code>MST</code>)</strong> no ranking agregado entre mercados (pontuação média <strong>5,50</strong> vs. <strong>6,83</strong>), sugerindo que manter subestruturas locais (<em>cliques</em>) preserva informação financeira relevante.</div>
+          </div>
+
+          <div class="qp-card">
+            <div class="qp-head">
+              <span class="qp-badge">QP4</span>
+              <h4>Modelos Dinâmicos vs. Estáticos</h4>
+            </div>
+            <p>Incorporar a dimensão multicamadas temporal agrega valor frente a uma rede estática agregada de 325 pregões?</p>
+            <div class="qp-finding"><strong>Achado:</strong> Sim. Os modelos dinâmicos (<strong>MSA/MSE</strong>) dominaram as melhores posições intermercado, enquanto os modelos estáticos ocuparam 4 das 5 últimas colocações — embora ainda superem os índices de referência como <em>baselines</em> sólidos.</div>
+          </div>
+
+          <div class="qp-card">
+            <div class="qp-head">
+              <span class="qp-badge">QP5</span>
+              <h4>MSA (“Especialista”) vs. MSE (“Generalista Robusto”)</h4>
+            </div>
+            <p>O acoplamento temporal autorregressivo <em>W</em> do modelo MSE compensa sua maior complexidade frente ao MSA diagonal?</p>
+            <div class="qp-finding"><strong>Achado:</strong> Emergência de dois perfis complementares: o <strong>MSA (<code>SAM</code>)</strong> atua como <em>“Especialista”</em> (melhor desempenho isolado em carteiras Centrais, mas degrada em Periféricas); o <strong>MSE (<code>SEM</code>)</strong> atua como <em>“Generalista Robusto”</em>, sustentando consistência tanto em Centrais quanto em Periféricas graças à memória temporal <em>W</em>.</div>
+          </div>
+
+          <div class="qp-card">
+            <div class="qp-head">
+              <span class="qp-badge">QP6</span>
+              <h4>Limitações &amp; Trabalhos Futuros</h4>
+            </div>
+            <p>Quais limitações estruturais permanecem e quais extensões foram recomendadas nas Conclusões?</p>
+            <div class="qp-finding"><strong>Achado &amp; Status no Painel:</strong> A dissertação aponta baixa discriminação de autovetor na periferia filtrada e ausência de acoplamento cruzado entre ativos distintos (impedindo <em>betweenness/closeness</em> temporais). Das sugestões futuras, este site <strong>já implementa</strong>: carteiras <strong>Híbridas</strong>, múltiplos tamanhos <code>K</code>, ablação de <code>W</code> (aba 5) e estatística rigorosa de longo prazo (aba 6).</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h3>Nota de Transparência Científica: Dissertação Publicada vs. Painel Otimizado</h3>
+          <span class="badge">Versão estendida</span>
+        </div>
+        <p class="meta-line">Os números exatos exibidos nos gráficos deste site podem diferir levemente das tabelas impressas na dissertação defendida em 2025 por melhorias de engenharia, correções de ordenação e extensões analíticas documentadas abaixo:</p>
+        <div class="diff-grid">
+          <div class="diff-box">
+            <h4>Dissertação Publicada (UNICAMP, 30/07/2025)</h4>
+            <ul>
+              <li>Período avaliado: <strong>jan/2008 a dez/2024</strong> (EUA até 24/12/2024, Brasil até 27/11/2024 e Europa até 03/12/2024).</li>
+              <li>Acoplamento temporal <em>W</em> estimado originalmente via <strong>SARIMAX</strong> dinâmico.</li>
+              <li>Tamanho fixo de carteira: <strong>K = 10</strong> ativos (Centrais e Periféricas), mais <code>Completa (1/N)</code> e Índice.</li>
+              <li>Avaliação estatística principal: <strong>Shapiro-Wilk</strong> e <strong>Mann-Whitney U</strong> sobre distribuições de 25 pregões.</li>
+              <li>Código original anterior à refatoração vetorizada multi-mercado.</li>
+            </ul>
+          </div>
+          <div class="diff-box">
+            <h4>Painel Interativo Atual (Repositório Otimizado)</h4>
+            <ul>
+              <li>Série histórica atualizada para <strong>dez/2024–jan/2025</strong> (EUA até 24/12/2024, Brasil até 07/01/2025 e Europa até 10/01/2025), com correção rigorosa de ordenação cronológica das janelas.</li>
+              <li>Acoplamento temporal acelerado em <strong>Numba AR(p, d=1)</strong> (com opção de alternância) e MST/PMFG otimizados.</li>
+              <li>Expansão para <strong>82 carteiras/mercado</strong>: inclui <code>Híbridas</code>, tamanhos <code>K ∈ {5, 10, 20}</code> e baselines <code>MEAN</code> e <code>LAST</code>.</li>
+              <li>Decomposição exata por ação (Carino diário + risco marginal), <strong>7 testes de robustez</strong> (aba 5) e <strong>estatística pesada</strong> (aba 6).</li>
+              <li>Totalmente estático e auditável, funcionando offline (<code>file://</code>) e via GitHub Pages.</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <span>Dissertação de Mestrado — Matheus Rosisca Padovani (FT/UNICAMP, 2025) • <a class="footer-link" href="https://repositorio.unicamp.br/acervo/detalhe/1518208" target="_blank" rel="noopener noreferrer">Ler dissertação completa no Repositório UNICAMP ↗</a></span>
+    <span id="footer-meta"></span>
+  </footer>
+
+  <script src="app.js" defer></script>
+</body>
+</html>
