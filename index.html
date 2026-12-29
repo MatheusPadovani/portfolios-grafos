@@ -3,6 +3,13 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="Painel interativo da dissertação FT/UNICAMP (2025): portfólios de ações via redes estáticas e temporais (MST/PMFG, SAM/SEM) nos mercados americano, brasileiro e europeu." />
+  <meta property="og:title" content="Portfólios em Grafos de Correlação — Dissertação FT/UNICAMP" />
+  <meta property="og:description" content="Explore 82 carteiras por mercado (AME, BRA, EUR), atribuição por ação, grafos MST/PMFG animados, custos de transação e inferência estatística rigorosa." />
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://matheuspadovani.github.io/portfolios-grafos/" />
+  <meta name="twitter:card" content="summary" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230f2b5b'/%3E%3Ctext x='50%25' y='55%25' dominant-baseline='middle' text-anchor='middle' fill='%23ffffff' font-family='Arial,sans-serif' font-weight='700' font-size='28'%3ERF%3C/text%3E%3C/svg%3E" />
   <title>Explorador de Carteiras — Dissertação FT/UNICAMP (Redes Financeiras)</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -11,6 +18,7 @@
   <script src="https://cdn.plot.ly/plotly-2.35.2.min.js" defer></script>
   <script src="data/manifest.js"></script>
   <script src="data/networks.js"></script>
+  <script src="data/analytics_extra.js"></script>
 </head>
 <body data-mode="single">
   <header class="topbar">
@@ -23,6 +31,8 @@
         </div>
       </div>
       <div class="topbar-controls">
+        <button type="button" id="btn-open-cmd" class="btn-secondary" title="Busca rápida de ações, carteiras e mercados (Ctrl+K)">🔍 Buscar</button>
+        <button type="button" id="btn-copy-link" class="btn-secondary" title="Copiar link direto desta visão">🔗 Copiar link</button>
         <a class="btn-paper" href="https://repositorio.unicamp.br/acervo/detalhe/1518208" target="_blank" rel="noopener noreferrer" title="Abrir dissertação completa no Repositório da UNICAMP">
           📄 Dissertação (UNICAMP) ↗
         </a>
@@ -45,6 +55,7 @@
       <button class="tab-btn tab-multi" data-tab="mm-ranking" role="tab">Intermercado &amp; Rankings</button>
       <button class="tab-btn tab-multi" data-tab="mm-factors" role="tab">Análise Fatorial (Dissertação)</button>
       <button class="tab-btn tab-multi" data-tab="mm-stats" role="tab">Estatística &amp; Robustez (3 Mercados)</button>
+      <button class="tab-btn tab-multi" data-tab="mm-global" role="tab">Simulador Global &amp; Aporte</button>
       <button class="tab-btn" data-tab="research" role="tab">Sobre a Pesquisa &amp; Conceitos</button>
     </nav>
   </header>
@@ -113,6 +124,16 @@
         <select id="mm-scope">
           <option value="dissertacao" selected>Dissertação (SEM, SAM, Estático • Cent./Perif.)</option>
           <option value="todos">Expandido (+ MEAN, LAST e Híbridas)</option>
+        </select>
+      </div>
+      <div class="filter-group">
+        <label for="mm-tx-bps">Custos (bps)</label>
+        <select id="mm-tx-bps">
+          <option value="0" selected>0 bps (Bruto)</option>
+          <option value="10">10 bps</option>
+          <option value="20">20 bps</option>
+          <option value="30">30 bps</option>
+          <option value="50">50 bps</option>
         </select>
       </div>
       <div class="filter-group filter-grow">
@@ -234,14 +255,14 @@
                 <th data-sort="tipo">Tipo</th>
                 <th data-sort="k" class="num">K</th>
                 <th data-sort="sharpe" class="num">Sharpe</th>
-                <th data-sort="sortino" class="num">Sortino</th>
-                <th data-sort="calmar" class="num">Calmar</th>
+                <th data-sort="sortino" class="num">Sortino<span class="tip" tabindex="0" data-tip="Retorno excedente dividido apenas pela volatilidade negativa (downside risk). Quanto maior, melhor.">?</span></th>
+                <th data-sort="calmar" class="num">Calmar<span class="tip" tabindex="0" data-tip="CAGR dividido pelo valor absoluto do Max Drawdown. Mede retorno anual por unidade de queda máxima.">?</span></th>
                 <th data-sort="ann_ret" class="num">CAGR</th>
                 <th data-sort="ann_vol" class="num">Volat.</th>
                 <th data-sort="max_dd" class="num">Max DD</th>
                 <th data-sort="alpha_ann" class="num">Alpha</th>
                 <th data-sort="beta" class="num">Beta</th>
-                <th data-sort="ir" class="num">IR</th>
+                <th data-sort="ir" class="num">IR<span class="tip" tabindex="0" data-tip="Information Ratio: retorno excedente anualizado sobre o índice dividido pelo Tracking Error.">?</span></th>
                 <th data-sort="turnover" class="num">Turnover</th>
                 <th data-sort="win_rate" class="num">Win %</th>
                 <th data-sort="top5_share" class="num">Top-5 Lucro</th>
@@ -363,6 +384,63 @@
         </div>
       </div>
 
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-head">
+            <h3>Distribuição de Retornos por Janela (25 pregões) &amp; Cauda</h3>
+            <span class="hint">VaR 95% e CVaR 95%<span class="tip" tabindex="0" data-tip="VaR 95% marca o corte das 5% piores janelas; CVaR 95% é a perda média dentro dessas 5% piores janelas. HHI mede concentração (0 = pulverizada, 1 = 1 ativo).">?</span></span>
+          </div>
+          <div id="port-tail-badges" class="tail-badges"></div>
+          <div id="chart-port-dist" class="plot-box"></div>
+        </div>
+        <div class="card">
+          <div class="card-head">
+            <h3>Rolling Sharpe (24 janelas ≈ 2 anos) vs. Índice</h3>
+            <span class="hint">Consistência temporal do desempenho ajustado ao risco</span>
+          </div>
+          <div id="chart-port-rolling" class="plot-box"></div>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-head">
+            <h3>Teste de Estresse em Crises Históricas</h3>
+            <span class="hint">Retorno acumulado no episódio vs. Índice e Completa</span>
+          </div>
+          <div id="chart-port-crises" class="plot-box"></div>
+        </div>
+        <div class="card">
+          <div class="card-head">
+            <h3>Top-5 Piores Drawdowns &amp; Tempo de Recuperação</h3>
+            <span class="hint">Quedas independentes do topo histórico</span>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table" id="table-port-dd-episodes">
+              <thead>
+                <tr>
+                  <th>Início</th>
+                  <th>Fundo</th>
+                  <th>Recuperação</th>
+                  <th class="num">Queda Máx.</th>
+                  <th class="num">Duração (d)</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <div class="card" id="card-port-sectors">
+        <div class="card-head">
+          <h3>Composição Setorial da Carteira ao Longo do Tempo</h3>
+          <span class="hint">Fração (%) dos ativos em cada setor janela a janela (Pacote C)</span>
+        </div>
+        <div id="port-sector-badges" class="sector-badges"></div>
+        <div id="chart-port-sectors" class="plot-box"></div>
+      </div>
+
       <div class="card">
         <div class="card-head">
           <h3>Atribuição Detalhada por Ação nesta Carteira</h3>
@@ -373,7 +451,7 @@
           </div>
         </div>
         <div class="meta-note">
-          <strong>Como esta atribuição é calculada:</strong> a <em>Contribuição Monetária (Contrib. $)</em> usa o método exato de <strong>Carino diário</strong>, garantindo que a soma das contribuições individuais seja exatamente igual ao lucro líquido acumulado da carteira (<code>soma = 100%</code>). O <em>% Risco</em> mede a contribuição marginal à variância total da carteira (soma = 100% da variância). <em>Efic./Jan</em> avalia o retorno log médio por janela de presença.
+          <strong>Como esta atribuição é calculada:</strong> a <em>Contribuição Monetária (Contrib. $)</em> usa o método exato de <strong>Carino diário</strong><span class="tip" tabindex="0" data-tip="Algoritmo logarítmico exato que liga retornos diários compostos ao lucro monetário total sem resíduo.">?</span>, garantindo que a soma das contribuições individuais seja exatamente igual ao lucro líquido acumulado da carteira (<code>soma = 100%</code>). O <em>% Risco</em> mede a contribuição marginal à variância total da carteira (soma = 100% da variância). <em>Efic./Jan</em> avalia o retorno log médio por janela de presença.
         </div>
         <div class="table-wrap">
           <table class="data-table" id="table-port-contrib">
@@ -435,6 +513,17 @@
               <option value="10" selected>Top-10</option>
               <option value="20">Top-20</option>
             </select>
+          </div>
+          <div class="filter-group">
+            <label for="net-color-mode">Colorir Nós Por</label>
+            <select id="net-color-mode">
+              <option value="centrality" selected>Centralidade (Top-K)</option>
+              <option value="sector">Setor Econômico</option>
+            </select>
+          </div>
+          <div class="filter-group" style="min-width:auto">
+            <label>&nbsp;</label>
+            <button type="button" id="btn-net-play" class="btn-play">▶ Animar</button>
           </div>
         </div>
         <div class="net-legend">
@@ -514,10 +603,20 @@
         <div class="card">
           <div class="card-head">
             <h3>Em quais carteiras apareceu mais vezes</h3>
-            <span class="hint">Nº de janelas selecionadas</span>
+            <span class="hint">Clique em uma barra para destacar ao lado</span>
           </div>
           <div id="chart-stock-freq" class="plot-box plot-tall"></div>
         </div>
+        <div class="card">
+          <div class="card-head">
+            <h3>Preço Buy-and-Hold &amp; Períodos em Carteira</h3>
+            <span id="stock-overlay-badge" class="badge badge-ok">Faixas sombreadas = períodos em carteira</span>
+          </div>
+          <div id="chart-stock-price" class="plot-box plot-tall"></div>
+        </div>
+      </div>
+
+      <div class="grid-2">
         <div class="card">
           <div class="card-head">
             <h3>Quanto contribuiu para cada carteira</h3>
@@ -532,22 +631,12 @@
           </div>
           <div id="chart-stock-contrib" class="plot-box plot-tall"></div>
         </div>
-      </div>
-
-      <div class="grid-2">
         <div class="card">
           <div class="card-head">
             <h3>Heatmap de Presença — Modelo × Tipo</h3>
             <span class="hint">Aparições nas carteiras K selecionado (ou K=10)</span>
           </div>
-          <div id="chart-stock-heatmap" class="plot-box"></div>
-        </div>
-        <div class="card">
-          <div class="card-head">
-            <h3>Preço Buy-and-Hold &amp; Períodos em Carteira</h3>
-            <span class="hint">Faixas sombreadas = ativo presente na carteira escolhida</span>
-          </div>
-          <div id="chart-stock-price" class="plot-box"></div>
+          <div id="chart-stock-heatmap" class="plot-box plot-tall"></div>
         </div>
       </div>
 
@@ -598,6 +687,28 @@
 
       <div class="card">
         <div class="card-head">
+          <h3>Mapa Estrutural do Mercado: Centralidade Média × Buy-and-Hold</h3>
+          <div class="head-actions">
+            <label class="control-inline" for="stock-map-model">
+              <span>Modelo</span>
+              <select id="stock-map-model" class="select-sm">
+                <option value="SEM_PMFG">SEM_PMFG</option>
+                <option value="SAM_PMFG">SAM_PMFG</option>
+                <option value="SEM_MST">SEM_MST</option>
+                <option value="SAM_MST">SAM_MST</option>
+                <option value="SPMFG">SPMFG</option>
+                <option value="SMST">SMST</option>
+                <option value="MEAN_PMFG">MEAN_PMFG</option>
+                <option value="LAST_PMFG">LAST_PMFG</option>
+              </select>
+            </label>
+          </div>
+        </div>
+        <div id="chart-stock-map" class="plot-box plot-tall"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
           <h3>Ranking Global de Todas as Ações do Mercado</h3>
           <div class="head-actions">
             <input id="all-stocks-search" type="search" placeholder="Buscar ticker..." class="input-sm" />
@@ -642,6 +753,10 @@
         <div class="filter-group filter-grow"><label for="cmp-b">Carteira B</label><select id="cmp-b"></select></div>
         <div class="filter-group filter-grow"><label for="cmp-c">Carteira C (opcional)</label><select id="cmp-c"></select></div>
         <div class="filter-group filter-grow"><label for="cmp-d">Carteira D (opcional)</label><select id="cmp-d"></select></div>
+        <div class="filter-group" style="min-width:auto">
+          <label>&nbsp;</label>
+          <button type="button" id="cmp-tx-badge" class="badge btn-badge-click" title="Clique para alternar custos de transação (0 / 10 / 20 / 30 bps)">Custos: 0 bps</button>
+        </div>
       </div>
 
       <div class="grid-2">
@@ -738,6 +853,35 @@
           <div class="card">
             <div class="card-head"><h3 id="rob-title-perm-pmfg">7. Permutação Temporal — PMFG (Periféricas K=10)</h3></div>
             <div id="chart-rob-perm-pmfg" class="plot-box"></div>
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-head"><h3 id="rob-title-overlap">5b. Sobreposição de Carteiras — Jaccard (Periféricas K=10)</h3><span class="hint">0 = distintas • 1 = idênticas</span></div>
+            <div id="chart-rob-overlap" class="plot-box plot-tall"></div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h3>4b. Estabilidade Temporal do Ranking (Autocorrelação Lag-1)</h3><span class="hint">Spearman &amp; Kendall entre blocos consecutivos</span></div>
+            <div id="chart-rob-autocorr" class="plot-box plot-tall"></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head"><h3>1b. Linha do Tempo da Camada Dominante k*(t) (2009–2025)</h3><span class="hint">Em qual posição do bloco de 10 janelas ocorreu λ<sub>max</sub></span></div>
+          <div id="chart-rob-dom-series" class="plot-box"></div>
+        </div>
+
+        <div class="card" id="card-rob-spectral">
+          <div class="card-head"><h3>8. Termômetro de Risco Sistêmico: λ<sub>max</sub>(t)/N &amp; Correlação Média ρ̄(t)</h3><span class="hint">Sobreposto ao drawdown do índice (crises fazem λ<sub>max</sub> disparar)</span></div>
+          <div id="chart-rob-spectral" class="plot-box"></div>
+        </div>
+
+        <div class="card" id="card-rob-adaptive">
+          <div class="card-head"><h3>9. Laboratório Adaptativo por Regime (λ<sub>max</sub> Switcher — Sem Look-Ahead)</h3><span class="hint">Alterna Centrais_10 em estresse (percentil ≥ 60 histórico) e Perifericas_10 em calmaria</span></div>
+          <div id="chart-rob-adaptive" class="plot-box"></div>
+          <div class="table-wrap" style="margin-top:12px">
+            <table class="data-table" id="table-rob-adaptive"></table>
           </div>
         </div>
       </div>
@@ -883,11 +1027,11 @@
                   <th data-sort="sharpe" class="num">Sharpe</th>
                   <th data-sort="psr0" class="num">PSR(&gt;0)</th>
                   <th data-sort="psr_ind" class="num">PSR(&gt;Ind)</th>
-                  <th data-sort="dsr" class="num">DSR</th>
-                  <th data-sort="mintrl_ind" class="num">MinTRL (a)</th>
+                  <th data-sort="dsr" class="num">DSR<span class="tip" tabindex="0" data-tip="Deflated Sharpe Ratio (Bailey &amp; López de Prado, 2014): probabilidade de o Sharpe real superar o acaso após penalizar múltiplos testes (N_eff), assimetria e curtose.">?</span></th>
+                  <th data-sort="mintrl_ind" class="num">MinTRL (a)<span class="tip" tabindex="0" data-tip="Minimum Track Record Length: anos necessários de histórico para provar estatisticamente (95%) que o Sharpe supera o índice.">?</span></th>
                   <th data-sort="alpha" class="num">Alpha HAC</th>
                   <th data-sort="alpha_p" class="num">p-Alpha</th>
-                  <th data-sort="alpha_q" class="num">q-FDR</th>
+                  <th data-sort="alpha_q" class="num">q-FDR<span class="tip" tabindex="0" data-tip="p-valor ajustado para falsas descobertas (Benjamini-Hochberg). Abaixo de 0,05 indica evidência robusta mesmo após testar 80 carteiras.">?</span></th>
                   <th data-sort="lw_ind_dsr" class="num">LW ΔSR</th>
                   <th data-sort="lw_ind_p" class="num">p-LW</th>
                   <th data-sort="lw_comp_p" class="num">p-LW (Comp.)</th>
@@ -1091,6 +1235,80 @@
           </div>
           <div id="chart-mm-rob" class="plot-box"></div>
         </div>
+      </div>
+    </section>
+
+    <section id="tab-mm-global" class="tab-panel">
+      <div class="card thesis-callout">
+        <div class="thesis-callout-head">
+          <span class="thesis-tag">Simulador de Portfólio Global • Diversificação Geográfica</span>
+          <span class="hint">Combina 1 estratégia de cada mercado + simulador de aporte</span>
+        </div>
+        <p>Monte uma carteira combinando <strong>Estados Unidos (<code>AME</code>)</strong>, <strong>Brasil (<code>BRA</code>)</strong> e <strong>Europa (<code>EUR</code>)</strong> com pesos livres e custos de transação ativos (<code>bps</code>). Os pesos são normalizados automaticamente para 100%, evidenciando o ganho de diversificação entre mercados desenvolvidos e emergentes.</p>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h3>Configuração da Carteira Global &amp; Aporte Inicial</h3>
+          <div class="tx-presets">
+            <button type="button" class="btn-chip" data-gl-preset="eq">33 / 33 / 33</button>
+            <button type="button" class="btn-chip" data-gl-preset="dev">45 / 10 / 45</button>
+            <button type="button" class="btn-chip" data-gl-preset="champs">Campeãs K=10</button>
+            <button type="button" class="btn-chip" data-gl-preset="indices">Apenas Índices</button>
+          </div>
+        </div>
+        <div class="gl-grid">
+          <div class="gl-box">
+            <div class="gl-box-head"><span class="mkt-badge mkt-badge-ame">AME</span><span class="hint">Peso (%)</span></div>
+            <div class="gl-row">
+              <select id="gl-port-ame"></select>
+              <input id="gl-w-ame" type="number" min="0" max="100" step="5" value="40" />
+            </div>
+          </div>
+          <div class="gl-box">
+            <div class="gl-box-head"><span class="mkt-badge mkt-badge-bra">BRA</span><span class="hint">Peso (%)</span></div>
+            <div class="gl-row">
+              <select id="gl-port-bra"></select>
+              <input id="gl-w-bra" type="number" min="0" max="100" step="5" value="30" />
+            </div>
+          </div>
+          <div class="gl-box">
+            <div class="gl-box-head"><span class="mkt-badge mkt-badge-eur">EUR</span><span class="hint">Peso (%)</span></div>
+            <div class="gl-row">
+              <select id="gl-port-eur"></select>
+              <input id="gl-w-eur" type="number" min="0" max="100" step="5" value="30" />
+            </div>
+          </div>
+        </div>
+        <div class="filter-bar">
+          <div class="filter-group">
+            <label for="gl-capital">Aporte Inicial (unid. monet.)</label>
+            <input id="gl-capital" type="number" min="100" step="1000" value="10000" style="background:var(--surface-alt);color:var(--text);border:1px solid var(--border);border-radius:8px;padding:7px 10px;font-size:13px;" />
+          </div>
+          <div class="filter-group">
+            <label for="gl-start-year">Ano de Início</label>
+            <select id="gl-start-year"></select>
+          </div>
+          <span id="gl-weight-note" class="badge">Soma dos pesos: 100%</span>
+        </div>
+      </div>
+
+      <div class="kpi-grid" id="gl-kpis"></div>
+
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-head"><h3>Evolução do Aporte: Portfólio Global vs. Mercados Isolados</h3></div>
+          <div id="chart-gl-curve" class="plot-box plot-tall"></div>
+        </div>
+        <div class="card">
+          <div class="card-head"><h3>Correlação entre os 3 Mercados (Retornos Diários Alinhados)</h3></div>
+          <div id="chart-gl-corr" class="plot-box plot-tall"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><h3>Comparativo Global vs. Componentes Isolados</h3></div>
+        <div class="table-wrap"><table class="data-table" id="table-gl-summary"></table></div>
       </div>
     </section>
 
@@ -1445,6 +1663,22 @@
     <span id="footer-meta"></span>
   </footer>
 
+  <div id="cmd-modal" class="cmd-modal" style="display:none" role="dialog" aria-modal="true" aria-label="Busca rápida">
+    <div class="cmd-dialog">
+      <div class="cmd-input-row">
+        <span>🔍</span>
+        <input id="cmd-input" type="search" placeholder="Buscar ação (NVDA, PETR4, ASML), carteira ou mercado (ALL)..." autocomplete="off" />
+        <button type="button" id="btn-close-cmd" class="btn-ghost" aria-label="Fechar busca">Esc</button>
+      </div>
+      <div id="cmd-results" class="cmd-results"></div>
+      <div class="cmd-foot">
+        <span>↑/↓ navegar • Enter abrir • Esc fechar</span>
+        <span>Atalho: Ctrl+K</span>
+      </div>
+    </div>
+  </div>
+
   <script src="app.js" defer></script>
+  <script src="enhancements.js" defer></script>
 </body>
 </html>

@@ -362,16 +362,22 @@
       badge.className = val === 0 ? "badge badge-ok" : "badge badge-warn";
     }
     const pBadge = $("port-tx-badge");
-    if (pBadge) {
-      pBadge.textContent = val === 0 ? "Custos: 0 bps" : `Custos: ${val} bps (líq.)`;
-    }
+    if (pBadge) pBadge.textContent = val === 0 ? "Custos: 0 bps" : `Custos: ${val} bps (líq.)`;
+    const cBadge = $("cmp-tx-badge");
+    if (cBadge) cBadge.textContent = val === 0 ? "Custos: 0 bps" : `Custos: ${val} bps (líq.)`;
+    const mmSel = $("mm-tx-bps");
+    if (mmSel && [0, 10, 20, 30, 50].includes(val)) mmSel.value = String(val);
     document.querySelectorAll("[data-tx-preset]").forEach((btn) => {
       btn.classList.toggle("active", Number(btn.dataset.txPreset) === val);
     });
     if (reRender) {
       STATE.renderedTabs.overview = false;
       STATE.renderedTabs.portfolio = false;
-      if (!STATE.isMultiMarket && (STATE.activeTab === "overview" || STATE.activeTab === "portfolio")) {
+      STATE.renderedTabs.compare = false;
+      STATE.renderedTabs["mm-ranking"] = false;
+      STATE.renderedTabs["mm-factors"] = false;
+      STATE.renderedTabs["mm-global"] = false;
+      if (["overview", "portfolio", "compare", "mm-ranking", "mm-factors", "mm-global"].includes(STATE.activeTab)) {
         renderActiveTab(true);
       }
       syncUrlHash();
@@ -452,7 +458,7 @@
     $("footer-meta").textContent = `Modo Intermercado • ${entries.length} mercados carregados (${names})`;
 
     banner.style.display = "none";
-    const validMultiTabs = ["mm-ranking", "mm-factors", "mm-stats", "research"];
+    const validMultiTabs = ["mm-ranking", "mm-factors", "mm-stats", "mm-global", "research"];
     if (!validMultiTabs.includes(STATE.activeTab)) {
       switchTab("mm-ranking");
     } else {
@@ -641,6 +647,7 @@
     else if (t === "mm-ranking") renderMMRanking();
     else if (t === "mm-factors") renderMMFactors();
     else if (t === "mm-stats") renderMMStats();
+    else if (t === "mm-global") { if (window.__PORTFOLIO_ENH__ && window.__PORTFOLIO_ENH__.renderMMGlobal) window.__PORTFOLIO_ENH__.renderMMGlobal(); }
     else if (t === "research") { /* Aba estática de conceitos e ficha da dissertação */ }
     STATE.renderedTabs[t] = true;
   }
@@ -860,29 +867,60 @@
       line: { width: topo === "MST" ? 1.3 : 0.8, color: edgeColor },
     }];
 
-    ["other", "perif", "cent"].forEach((key) => {
-      const grp = groups[key];
-      if (!grp.idx.length) return;
-      traces.push({
-        x: grp.idx.map((i) => g.x[i]),
-        y: grp.idx.map((i) => g.y[i]),
-        text: grp.idx.map((i) => STATE.data.tickers[i]),
-        customdata: grp.idx.map((i) => STATE.data.tickers[i]),
-        hovertext: grp.idx.map((i) => `<b>${STATE.data.tickers[i]}</b><br>Grupo: ${grp.name}<br>Rank ${mname}: ${ranks[i]}º / ${netData.n_acoes}<br>Grau na rede (${topo}): ${g.deg[i]}`),
-        hovertemplate: "%{hovertext}<extra></extra>",
-        name: grp.name,
-        type: "scatter",
-        mode: grp.text ? "markers+text" : "markers",
-        textposition: "top center",
-        textfont: { size: 9.5, color: isDark() ? "#e2e8f0" : "#0f172a" },
-        marker: {
-          size: grp.idx.map((i) => key === "cent" ? Math.min(20, 10 + g.deg[i] * 0.6) : key === "perif" ? 11 : 7),
-          color: grp.color,
-          line: { width: key === "other" ? 0.5 : 1.2, color: isDark() ? "#0b1120" : "#ffffff" },
-          opacity: key === "other" ? 0.65 : 0.96,
-        },
+    const colorMode = $("net-color-mode") ? $("net-color-mode").value : "centrality";
+    const extraMkt = (window.__PORTFOLIO_EXTRA__ && window.__PORTFOLIO_EXTRA__.markets) ? window.__PORTFOLIO_EXTRA__.markets[STATE.mkt] : null;
+    if (colorMode === "sector" && extraMkt && extraMkt.sectors) {
+      const sColors = window.__PORTFOLIO_EXTRA__.sector_colors || {};
+      const bySec = {};
+      for (let i = 0; i < netData.n_acoes; i++) {
+        const sec = extraMkt.sectors[i] || "Outros";
+        bySec[sec] = bySec[sec] || [];
+        bySec[sec].push(i);
+      }
+      Object.entries(bySec).sort((a, b) => b[1].length - a[1].length).forEach(([sec, idxs]) => {
+        traces.push({
+          x: idxs.map((i) => g.x[i]),
+          y: idxs.map((i) => g.y[i]),
+          text: idxs.map((i) => STATE.data.tickers[i]),
+          customdata: idxs.map((i) => STATE.data.tickers[i]),
+          hovertext: idxs.map((i) => `<b>${STATE.data.tickers[i]}</b><br>Setor: ${sec}<br>Rank ${mname}: ${ranks[i]}º / ${netData.n_acoes}<br>Grau (${topo}): ${g.deg[i]}`),
+          hovertemplate: "%{hovertext}<extra></extra>",
+          name: `${sec} (${idxs.length})`,
+          type: "scatter",
+          mode: "markers",
+          marker: {
+            size: idxs.map((i) => Math.min(18, 8 + g.deg[i] * 0.55)),
+            color: sColors[sec] || "#64748b",
+            line: { width: 0.9, color: isDark() ? "#0b1120" : "#ffffff" },
+            opacity: 0.92,
+          },
+        });
       });
-    });
+    } else {
+      ["other", "perif", "cent"].forEach((key) => {
+        const grp = groups[key];
+        if (!grp.idx.length) return;
+        traces.push({
+          x: grp.idx.map((i) => g.x[i]),
+          y: grp.idx.map((i) => g.y[i]),
+          text: grp.idx.map((i) => STATE.data.tickers[i]),
+          customdata: grp.idx.map((i) => STATE.data.tickers[i]),
+          hovertext: grp.idx.map((i) => `<b>${STATE.data.tickers[i]}</b><br>Grupo: ${grp.name}<br>Rank ${mname}: ${ranks[i]}º / ${netData.n_acoes}<br>Grau na rede (${topo}): ${g.deg[i]}`),
+          hovertemplate: "%{hovertext}<extra></extra>",
+          name: grp.name,
+          type: "scatter",
+          mode: grp.text ? "markers+text" : "markers",
+          textposition: "top center",
+          textfont: { size: 9.5, color: isDark() ? "#e2e8f0" : "#0f172a" },
+          marker: {
+            size: grp.idx.map((i) => key === "cent" ? Math.min(20, 10 + g.deg[i] * 0.6) : key === "perif" ? 11 : 7),
+            color: grp.color,
+            line: { width: key === "other" ? 0.5 : 1.2, color: isDark() ? "#0b1120" : "#ffffff" },
+            opacity: key === "other" ? 0.65 : 0.96,
+          },
+        });
+      });
+    }
 
     const el = $("chart-network");
     Plotly.newPlot(el, traces, plotThemeLayout({
@@ -975,6 +1013,9 @@
     renderPortfolioContrib(port);
     renderNetworkGraph();
     renderRebalanceInspector(port);
+    if (window.__PORTFOLIO_ENH__ && window.__PORTFOLIO_ENH__.onRenderPortfolio) {
+      window.__PORTFOLIO_ENH__.onRenderPortfolio(port);
+    }
     syncUrlHash();
   }
 
@@ -1132,7 +1173,8 @@
         <div class="kpi-sub">${x.s}</div>
       </div>`).join("");
 
-    // Top carteiras onde apareceu mais vezes
+    // Top carteiras onde apareceu mais vezes (clique destaca no gráfico de preço ao lado)
+    const activeOverlayPid = $("stock-overlay-port").value;
     const topF = entries.slice().sort((a, b) => b.n_janelas - a.n_janelas).slice(0, 18).reverse();
     const fEl = $("chart-stock-freq");
     Plotly.newPlot(fEl, [{
@@ -1141,16 +1183,65 @@
       customdata: topF.map((r) => r.pid),
       type: "bar",
       orientation: "h",
-      marker: { color: topF.map((r) => (r.tipo === "Perifericas" ? "#0d9488" : r.tipo === "Centrais" ? "#2563eb" : "#7c3aed")) },
-      hovertemplate: "<b>%{y}</b><br>%{x} janelas<extra></extra>",
+      marker: {
+        color: topF.map((r) => (r.tipo === "Perifericas" ? "#0d9488" : r.tipo === "Centrais" ? "#2563eb" : "#7c3aed")),
+        opacity: topF.map((r) => (r.pid === activeOverlayPid ? 1 : 0.72)),
+        line: {
+          color: topF.map((r) => (r.pid === activeOverlayPid ? (isDark() ? "#fbbf24" : "#0f172a") : "rgba(0,0,0,0)")),
+          width: topF.map((r) => (r.pid === activeOverlayPid ? 2.5 : 0)),
+        },
+      },
+      hovertemplate: "<b>%{y}</b><br>%{x} janelas<br><i>Clique para destacar no preço ao lado</i><extra></extra>",
     }], plotThemeLayout({
       margin: { l: 170, r: 20, t: 16, b: 40 },
       xaxis: { ...plotThemeLayout().xaxis, title: "Nº de Janelas" },
       yaxis: { ...plotThemeLayout().yaxis, type: "category" },
     }), PLOT_CFG);
-    fEl.on("plotly_click", (ev) => openPortfolio(ev.points[0].customdata));
+    const selectOverlayFromStockChart = (pid, scrollToPrice) => {
+      if (!pid) return;
+      $("stock-overlay-port").value = pid;
+      renderStockPriceOverlay(tk);
+      if (fEl && fEl.data && fEl.data[0]) {
+        Plotly.restyle(fEl, {
+          "marker.opacity": [topF.map((r) => (r.pid === pid ? 1 : 0.72))],
+          "marker.line.color": [topF.map((r) => (r.pid === pid ? (isDark() ? "#fbbf24" : "#0f172a") : "rgba(0,0,0,0)"))],
+          "marker.line.width": [topF.map((r) => (r.pid === pid ? 2.5 : 0))],
+        });
+      }
+      if (scrollToPrice) {
+        $("chart-stock-price").scrollIntoView({ behavior: "smooth", block: "center" });
+      }
+    };
 
-    // Contribuição em cada carteira
+    const bindClickableYAxisLabels = (plotEl, scrollToPrice) => {
+      plotEl.classList.add("clickable-yticks");
+      const attach = () => {
+        if (!plotEl.data || !plotEl.data[0]) return;
+        const yLabels = plotEl.data[0].y || [];
+        const pids = plotEl.data[0].customdata || [];
+        plotEl.querySelectorAll(".ytick text").forEach((tEl) => {
+          tEl.style.pointerEvents = "all";
+          tEl.style.cursor = "pointer";
+          tEl.onclick = (ev) => {
+            ev.stopPropagation();
+            const txt = (tEl.textContent || "").trim();
+            const idx = yLabels.findIndex((lbl) => String(lbl).trim() === txt);
+            if (idx >= 0 && pids[idx]) {
+              selectOverlayFromStockChart(pids[idx], scrollToPrice);
+            }
+          };
+        });
+      };
+      attach();
+      plotEl.on("plotly_afterplot", attach);
+    };
+
+    fEl.on("plotly_click", (ev) => {
+      selectOverlayFromStockChart(ev.points[0].customdata, false);
+    });
+    bindClickableYAxisLabels(fEl, false);
+
+    // Contribuição em cada carteira (clique também atualiza destaque no preço)
     const cMetric = $("stock-contrib-metric").value;
     const byC = entries.slice().sort((a, b) => b[cMetric] - a[cMetric]);
     const showC = [...byC.slice(0, 10), ...byC.slice(-8).filter((x) => x[cMetric] < 0)].sort((a, b) => a[cMetric] - b[cMetric]);
@@ -1163,13 +1254,16 @@
       type: "bar",
       orientation: "h",
       marker: { color: showC.map((r) => (r[cMetric] >= 0 ? "#0d9488" : "#dc2626")) },
-      hovertemplate: "<b>%{y}</b>: %{x:.2f}<extra></extra>",
+      hovertemplate: "<b>%{y}</b>: %{x:.2f}<br><i>Clique para destacar no preço</i><extra></extra>",
     }], plotThemeLayout({
       margin: { l: 170, r: 20, t: 16, b: 40 },
       xaxis: { ...plotThemeLayout().xaxis, title: cMetric === "dV" ? `Contribuição (${STATE.data.meta.moeda})` : "Participação (%)" },
       yaxis: { ...plotThemeLayout().yaxis, type: "category" },
     }), PLOT_CFG);
-    cEl.on("plotly_click", (ev) => openPortfolio(ev.points[0].customdata));
+    cEl.on("plotly_click", (ev) => {
+      selectOverlayFromStockChart(ev.points[0].customdata, true);
+    });
+    bindClickableYAxisLabels(cEl, true);
 
     // Heatmap Modelo x Tipo (K=10 se ALL)
     const hk = kFilter === "ALL" ? 10 : Number(kFilter);
@@ -1202,6 +1296,9 @@
     renderStockRanks(tk);
     renderStockPortsTable(entries);
     renderAllStocksTable();
+    if (window.__PORTFOLIO_ENH__ && window.__PORTFOLIO_ENH__.onRenderStock) {
+      window.__PORTFOLIO_ENH__.onRenderStock(tk);
+    }
   }
 
   function renderStockPriceOverlay(tk) {
@@ -1210,19 +1307,25 @@
     const overlayPid = $("stock-overlay-port").value;
     const port = STATE.portMap[overlayPid];
     const shapes = [];
+    let heldCount = 0;
     if (port && port.model !== "Indice") {
       let activeStart = null;
       for (let w = 0; w < STATE.data.meta.n_janelas; w++) {
         const held = getHeldIndicesForWindow(port, w).includes(stIdx);
+        if (held) heldCount++;
         if (held && activeStart === null) activeStart = STATE.data.windows[w][1];
         if (!held && activeStart !== null) {
-          shapes.push({ type: "rect", xref: "x", yref: "paper", x0: activeStart, x1: STATE.data.windows[w - 1][2], y0: 0, y1: 1, fillcolor: "rgba(13,148,136,0.20)", line: { width: 0 } });
+          shapes.push({ type: "rect", xref: "x", yref: "paper", x0: activeStart, x1: STATE.data.windows[w - 1][2], y0: 0, y1: 1, fillcolor: "rgba(13,148,136,0.22)", line: { width: 0 } });
           activeStart = null;
         }
       }
       if (activeStart !== null) {
-        shapes.push({ type: "rect", xref: "x", yref: "paper", x0: activeStart, x1: STATE.data.windows[STATE.data.meta.n_janelas - 1][2], y0: 0, y1: 1, fillcolor: "rgba(13,148,136,0.20)", line: { width: 0 } });
+        shapes.push({ type: "rect", xref: "x", yref: "paper", x0: activeStart, x1: STATE.data.windows[STATE.data.meta.n_janelas - 1][2], y0: 0, y1: 1, fillcolor: "rgba(13,148,136,0.22)", line: { width: 0 } });
       }
+    }
+    const ovBadge = $("stock-overlay-badge");
+    if (ovBadge) {
+      ovBadge.textContent = port ? `${port.label} • ${heldCount}/${STATE.data.meta.n_janelas} jan.` : "Nenhuma carteira selecionada";
     }
     Plotly.newPlot("chart-stock-price", [{
       x: STATE.data.dates,
@@ -1230,7 +1333,7 @@
       name: `${tk} (base 100)`,
       type: "scatter",
       mode: "lines",
-      line: { color: "#0f2b5b", width: 2 },
+      line: { color: isDark() ? "#60a5fa" : "#0f2b5b", width: 2 },
     }], plotThemeLayout({
       shapes,
       yaxis: { ...plotThemeLayout().yaxis, type: "log", title: "Preço Base 100 (escala log)" },
@@ -1315,35 +1418,42 @@
     const ids = [$("cmp-a").value, $("cmp-b").value, $("cmp-c").value, $("cmp-d").value].filter(Boolean);
     const ports = ids.map((id) => STATE.portMap[id]).filter(Boolean);
     if (ports.length === 0) return;
+    const txTag = STATE.txBps > 0 ? ` (${STATE.txBps} bps)` : "";
 
-    Plotly.newPlot("chart-cmp-curves", ports.map((p, i) => ({
-      x: STATE.data.dates,
-      y: p.curve.map((v) => (v / p.curve[0] - 1) * 100),
-      name: p.label,
-      type: "scatter",
-      mode: "lines",
-      line: { width: 2.1, color: PALETTE[i % PALETTE.length] },
-    })), plotThemeLayout({ yaxis: { ...plotThemeLayout().yaxis, title: "Retorno Acumulado (%)" } }), PLOT_CFG);
+    Plotly.newPlot("chart-cmp-curves", ports.map((p, i) => {
+      const cv = getEffectiveCurve(p);
+      return {
+        x: STATE.data.dates,
+        y: cv.map((v) => (v / cv[0] - 1) * 100),
+        name: p.label + (p.tipo !== "Benchmark" ? txTag : ""),
+        type: "scatter",
+        mode: "lines",
+        line: { width: 2.1, color: PALETTE[i % PALETTE.length] },
+      };
+    }), plotThemeLayout({ yaxis: { ...plotThemeLayout().yaxis, title: `Retorno Acumulado${txTag} (%)` } }), PLOT_CFG);
 
-    Plotly.newPlot("chart-cmp-dd", ports.map((p, i) => ({
-      x: STATE.data.dates,
-      y: computeDrawdown(p.curve).map((v) => v * 100),
-      name: p.label,
-      type: "scatter",
-      mode: "lines",
-      line: { width: 1.8, color: PALETTE[i % PALETTE.length] },
-    })), plotThemeLayout({ yaxis: { ...plotThemeLayout().yaxis, title: "Drawdown (%)" } }), PLOT_CFG);
+    Plotly.newPlot("chart-cmp-dd", ports.map((p, i) => {
+      const cv = getEffectiveCurve(p);
+      return {
+        x: STATE.data.dates,
+        y: computeDrawdown(cv).map((v) => v * 100),
+        name: p.label + (p.tipo !== "Benchmark" ? txTag : ""),
+        type: "scatter",
+        mode: "lines",
+        line: { width: 1.8, color: PALETTE[i % PALETTE.length] },
+      };
+    }), plotThemeLayout({ yaxis: { ...plotThemeLayout().yaxis, title: "Drawdown (%)" } }), PLOT_CFG);
 
     const rowsDef = [
-      ["Sharpe Ratio", (m) => fmtNum(m.sharpe, 3)],
-      ["Sortino Ratio", (m) => fmtNum(m.sortino, 3)],
-      ["Calmar Ratio", (m) => fmtNum(m.calmar, 3)],
-      ["Retorno Acumulado", (m) => fmtPct(m.cum_ret, 1)],
-      ["Retorno Anualizado (CAGR)", (m) => fmtPct(m.ann_ret)],
+      ["Sharpe Ratio" + txTag, (m) => fmtNum(m.sharpe, 3)],
+      ["Sortino Ratio" + txTag, (m) => fmtNum(m.sortino, 3)],
+      ["Calmar Ratio" + txTag, (m) => fmtNum(m.calmar, 3)],
+      ["Retorno Acumulado" + txTag, (m) => fmtPct(m.cum_ret, 1)],
+      ["Retorno Anualizado (CAGR)" + txTag, (m) => fmtPct(m.ann_ret)],
       ["Volatilidade Anualizada", (m) => fmtPct(m.ann_vol)],
       ["Max Drawdown", (m) => fmtPct(m.max_dd)],
       ["VaR (95%) / CVaR (95%)", (m) => `${fmtPct(m.var_95)} / ${fmtPct(m.cvar_95)}`],
-      ["Alpha Anualizado", (m) => fmtPct(m.alpha_ann)],
+      ["Alpha Anualizado" + txTag, (m) => fmtPct(m.alpha_ann)],
       ["Beta vs Índice", (m) => fmtNum(m.beta, 2)],
       ["Information Ratio", (m) => fmtNum(m.ir, 2)],
       ["Turnover Mensal Médio", (m) => fmtPct(m.turnover, 1)],
@@ -1351,11 +1461,11 @@
       ["Ativos Únicos / Top-5 Lucro", (m) => `${m.unicos} / ${fmtPct(m.top5_share, 1)}`],
       ["Melhor Ano", (m) => `${m.best_year} (${fmtPct(m.best_year_ret, 1)})`],
       ["Pior Ano", (m) => `${m.worst_year} (${fmtPct(m.worst_year_ret, 1)})`],
-      ["Lucro Total", (m) => fmtMoney(m.profit)],
+      ["Lucro Total" + txTag, (m) => fmtMoney(m.profit)],
     ];
     $("table-cmp-metrics").innerHTML = `
       <thead><tr><th>Métrica</th>${ports.map((p) => `<th class="num">${p.label}</th>`).join("")}</tr></thead>
-      <tbody>${rowsDef.map(([lbl, fn]) => `<tr><td><strong>${lbl}</strong></td>${ports.map((p) => `<td class="num">${fn(p.metrics)}</td>`).join("")}</tr>`).join("")}</tbody>
+      <tbody>${rowsDef.map(([lbl, fn]) => `<tr><td><strong>${lbl}</strong></td>${ports.map((p) => `<td class="num">${fn(getEffectiveMetrics(p))}</td>`).join("")}</tr>`).join("")}</tbody>
     `;
 
     // Diferença de contribuição A - B
@@ -1501,6 +1611,9 @@
           ],
         }), PLOT_CFG);
       });
+    }
+    if (window.__PORTFOLIO_ENH__ && window.__PORTFOLIO_ENH__.onRenderRobustness) {
+      window.__PORTFOLIO_ENH__.onRenderRobustness();
     }
   }
 
@@ -1808,7 +1921,8 @@
       const items = [];
       filtered.forEach((p) => {
         mapP[p.id] = p;
-        items.push({ id: p.id, val: p.metrics[metricKey] });
+        const em = getEffectiveMetrics(p, STATE.txBps, d);
+        items.push({ id: p.id, val: em[metricKey] });
       });
       perMkt[mkt] = mapP;
       rankMaps[mkt] = assignAverageRanks(items, "val", meta.higherBetter);
@@ -1833,8 +1947,10 @@
       };
       const ranks = [], vals = [], diffs = [], turns = [], vols = [], rets = [];
       mkts.forEach((mkt) => {
+        const d = STATE.allMarkets[mkt];
         const p = perMkt[mkt][id];
-        const v = p.metrics[metricKey];
+        const em = getEffectiveMetrics(p, STATE.txBps, d);
+        const v = em[metricKey];
         const r = rankMaps[mkt][id] !== undefined ? rankMaps[mkt][id] : null;
         row[`r_${mkt}`] = r;
         row[`v_${mkt}`] = v;
@@ -1843,9 +1959,9 @@
         if (v !== null && v !== undefined && benchVals[mkt].ind !== null && benchVals[mkt].ind !== undefined) {
           diffs.push(v - benchVals[mkt].ind);
         }
-        turns.push(p.metrics.turnover);
-        vols.push(p.metrics.ann_vol);
-        rets.push(p.metrics.ann_ret);
+        turns.push(em.turnover);
+        vols.push(em.ann_vol);
+        rets.push(em.ann_ret);
       });
       row.avg_rank = mmMean(ranks);
       row.avg_val = mmMean(vals);
@@ -2575,7 +2691,19 @@
     $("stock-select").addEventListener("change", () => { STATE.selectedTicker = $("stock-select").value; renderStock(); syncUrlHash(); });
     $("stock-k-filter").addEventListener("change", () => renderStock());
     $("stock-contrib-metric").addEventListener("change", () => renderStock());
-    $("stock-overlay-port").addEventListener("change", () => renderStockPriceOverlay(STATE.selectedTicker));
+    $("stock-overlay-port").addEventListener("change", () => {
+      const pid = $("stock-overlay-port").value;
+      renderStockPriceOverlay(STATE.selectedTicker);
+      const fEl = $("chart-stock-freq");
+      if (fEl && fEl.data && fEl.data[0] && fEl.data[0].customdata) {
+        const ids = fEl.data[0].customdata;
+        Plotly.restyle(fEl, {
+          "marker.opacity": [ids.map((id) => (id === pid ? 1 : 0.72))],
+          "marker.line.color": [ids.map((id) => (id === pid ? (isDark() ? "#fbbf24" : "#0f172a") : "rgba(0,0,0,0)"))],
+          "marker.line.width": [ids.map((id) => (id === pid ? 2.5 : 0))],
+        });
+      }
+    });
     $("stock-rank-topo").addEventListener("change", () => renderStockRanks(STATE.selectedTicker));
     $("all-stocks-search").addEventListener("input", () => renderAllStocksTable());
 
@@ -2636,6 +2764,24 @@
     bindTableSort("table-all-stocks", "allStocks", () => renderAllStocksTable());
     bindTableSort("table-stats", "stats", () => renderStatsTable(getFilteredStatsRows()));
     bindTableSort("table-mm-ranking", "mmRanking", () => renderMMRankingTable());
+
+    // Expor API interna compartilhada para enhancements.js (Pacotes A, B e C)
+    window.__PORTFOLIO_APP__ = {
+      STATE, $, fmtPct, fmtNum, fmtMoney, clsSign, plotThemeLayout, PLOT_CFG,
+      PALETTE, MKT_COLORS, isDark, getEffectiveMetrics, getEffectiveCurve,
+      setTxBps, computeDrawdown, getHeldIndicesForWindow, openPortfolio,
+      openStock, selectMarket, switchTab, syncUrlHash, renderNetworkGraph,
+    };
+
+    // Recolher guia rápido automaticamente em telas menores (mobile)
+    if (window.innerWidth < 768) {
+      const mg = document.querySelector(".model-guide");
+      if (mg) mg.removeAttribute("open");
+    }
+
+    if (window.__PORTFOLIO_ENH__ && window.__PORTFOLIO_ENH__.init) {
+      window.__PORTFOLIO_ENH__.init();
+    }
 
     // Aplicar deep-link inicial via hash (#mkt=...&tab=...&port=...&ticker=...&bps=...)
     const initH = parseInitialHash();
